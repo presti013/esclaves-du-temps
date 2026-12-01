@@ -1110,19 +1110,23 @@ body {
     function g2(x, y, sx, sy) { return Math.exp(-(x * x) / sx - (y * y) / sy); }
 
     /* ---- La tête : une surface en relief, en unités de demi-hauteur ---------- */
-    function largeur(y) { return 0.75 - 0.12 * lisse(0, -0.95, y) + 0.05 * Math.exp(-(y + 0.55) * (y + 0.55) / 0.03); }
-    function profondeur(y) { return 0.86 - 0.15 * lisse(-0.3, -1, y); }
+    // Un visage de femme : ovale fin, pommettes hautes, menton étroit, nez court, lèvres pleines.
+    function largeur(y) { return 0.62 + 0.035 * Math.exp(-(y + 0.02) * (y + 0.02) / 0.05) - 0.19 * lisse(-0.15, -0.98, y); }
+    function profondeur(y) { return 0.84 - 0.16 * lisse(-0.3, -1, y); }
     function reliefs(x, y) {                       // ce que le visage ajoute à l'ovale (vers l'avant)
       var ax = Math.abs(x), z = 0;
-      z -= 0.1 * g2(ax - 0.27, y - 0.11, 0.012, 0.006);                       // orbites
-      z += 0.045 * Math.exp(-(y - 0.27) * (y - 0.27) / 0.004) * lisse(0.5, 0.2, ax);   // arcade
-      var bout = lisse(0.18, -0.2, y) * (1 - lisse(-0.24, -0.3, y));          // le nez s'avance jusqu'au bout
-      z += 0.17 * bout * Math.exp(-x * x / (0.0035 + 0.005 * bout));
-      z += 0.03 * g2(ax - 0.07, y + 0.25, 0.002, 0.002);                       // narines
-      z += 0.05 * g2(x, y + 0.42, 0.02, 0.0012) + 0.055 * g2(x, y + 0.52, 0.018, 0.0015);   // lèvres
-      z -= 0.035 * g2(x, y + 0.47, 0.022, 0.0003);                              // bouche : droite, sans sourire
-      z += 0.05 * g2(x, y + 0.78, 0.03, 0.01);                                 // menton
-      z += 0.03 * g2(ax - 0.38, y + 0.02, 0.01, 0.02);                         // pommettes
+      z -= 0.08 * g2(ax - 0.26, y - 0.12, 0.013, 0.006);                       // orbites, peu creusées
+      z += 0.022 * Math.exp(-(y - 0.28) * (y - 0.28) / 0.003) * lisse(0.46, 0.18, ax);   // arcade, à peine
+      var bout = lisse(0.16, -0.16, y) * (1 - lisse(-0.2, -0.25, y));         // un nez court et fin
+      z += 0.13 * bout * Math.exp(-x * x / (0.0022 + 0.0035 * bout));
+      z += 0.018 * g2(ax - 0.055, y + 0.21, 0.0015, 0.0015);                   // narines
+      z += 0.045 * g2(x, y + 0.385, 0.017, 0.0011);                            // lèvre du haut
+      z += 0.02 * g2(ax - 0.035, y + 0.37, 0.0012, 0.0008);                    // l'arc de la lèvre
+      z += 0.07 * g2(x, y + 0.475, 0.016, 0.0018);                             // lèvre du bas, pleine
+      z -= 0.03 * g2(x, y + 0.425, 0.02, 0.00025);                             // la bouche, close
+      z += 0.035 * g2(x, y + 0.8, 0.012, 0.008);                               // menton fin
+      z += 0.05 * g2(ax - 0.36, y - 0.0, 0.012, 0.012);                        // pommettes hautes
+      z -= 0.018 * g2(ax - 0.3, y + 0.22, 0.01, 0.012);                        // le creux sous la pommette
       return z;
     }
     function devant(x, y) {                        // profondeur de la surface, de face
@@ -1137,6 +1141,24 @@ body {
         var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         tete.push({ x: x, y: y, z: z, nx: nx / l, ny: ny / l, nz: nz / l, a: a, ombre: ombre || 0 });
       }
+      function poser(y, rho, w, d, u, peau) {
+        y += (r() - 0.5) * 0.04 * rho; u += (r() - 0.5) * 0.04;   // un peu de désordre : la peau, pas des rayures
+        var x = rho * w * Math.sin(u), z = rho * d * Math.cos(u);
+        var face = lisse(0.15, 0.7, Math.cos(u));
+        z += face * reliefs(x, y);
+        // la normale : celle de l'ovale, corrigée par la pente du relief sur le devant
+        var nx = x / (w * w), ny = y, nz = Math.max(-1, z) / (d * d);
+        var l0 = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l0; ny /= l0; nz /= l0;
+        if (face > 0.05) {
+          var e = 0.012, gx = (reliefs(x + e, y) - reliefs(x - e, y)) / (2 * e), gy = (reliefs(x, y + e) - reliefs(x, y - e)) / (2 * e);
+          gx = Math.max(-2.5, Math.min(2.5, gx)); gy = Math.max(-2.5, Math.min(2.5, gy));
+          nx -= face * gx * nz * 1.6; ny -= face * gy * nz * 1.6;
+        }
+        var rel = face * reliefs(x, y);
+        var ombre = face * 0.8 * g2(Math.abs(x) - 0.26, y - 0.12, 0.01, 0.005);    // le creux des orbites
+        ombre = Math.max(-1.2, Math.min(0.9, ombre - rel * 5));                     // les bosses accrochent la lumière
+        pousser(x, y, z, nx, ny, nz, peau ? 0.8 : 1, ombre);
+      }
       for (v = 1; v < lignes; v++) {
         var t = v / lignes, y = Math.cos(Math.PI * t) * (t < 0.5 ? 0.93 : 1), rho = Math.pow(Math.sin(Math.PI * t), t < 0.5 ? 0.85 : 0.62);
         var w = largeur(y), d = profondeur(y);
@@ -1144,40 +1166,22 @@ body {
         for (c = 0; c < nf + nd; c++) {
           var dec = 0.5 * (v % 2);                   // une ligne sur deux, décalée d'un demi-pas
           var u = c < nf ? -1.3 + 2.6 * (c + dec) / nf : 1.3 + 3.683 * (c - nf + dec) / nd;
-          var x = rho * w * Math.sin(u), z = rho * d * Math.cos(u);
-          var face = lisse(0.15, 0.7, Math.cos(u));
-          z += face * reliefs(x, y);
-          // la normale : celle de l'ovale, corrigée par la pente du relief sur le devant
-          var nx = x / (w * w), ny = y, nz = Math.max(-1, z) / (d * d);
-          var l0 = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l0; ny /= l0; nz /= l0;
-          if (face > 0.05) {
-            var e = 0.012, gx = (reliefs(x + e, y) - reliefs(x - e, y)) / (2 * e), gy = (reliefs(x, y + e) - reliefs(x, y - e)) / (2 * e);
-            gx = Math.max(-2.5, Math.min(2.5, gx)); gy = Math.max(-2.5, Math.min(2.5, gy));
-            nx -= face * gx * nz * 1.6; ny -= face * gy * nz * 1.6;
-          }
-          var rel = face * reliefs(x, y);
-          var ombre = face * 0.8 * g2(Math.abs(x) - 0.27, y - 0.11, 0.01, 0.005);    // le creux des orbites
-          ombre = Math.max(-1.2, Math.min(0.9, ombre - rel * 5));                     // les bosses accrochent la lumière
-          pousser(x, y, z, nx, ny, nz, 1, ombre);
+          poser(y, rho, w, d, u, 0);
+          // la moitié achevée du visage (à gauche) : une peau deux fois plus dense
+          if (c < nf && Math.sin(u + 1.3 / nf) < 0.05) poser(y, rho, w, d, u + 1.3 / nf, 1);
         }
       }
-      for (var s = -1; s <= 1; s += 2) {             // les oreilles
-        for (c = 0; c < (LEGER ? 30 : 44); c++) {
-          var ao = r() * 6.283, ro = Math.sqrt(r());
-          var oy0 = 0.04 + 0.17 * ro * Math.sin(ao), oz0 = -0.04 + 0.08 * ro * Math.cos(ao);
-          pousser(s * (largeur(oy0) * 0.97 + 0.03 * (1 - ro)), oy0, oz0, s, 0.1, 0.25, 0.75, 0);
-        }
-      }
+      // pas d'oreilles : la chevelure les couvre
       var nbCou = LEGER ? 420 : 640;
       for (c = 0; c < nbCou; c++) {                  // le cou, puis la naissance des épaules, qui s'effacent
         var yc = -0.66 - Math.pow(r(), 0.8) * 1.12, uc = -Math.PI + r() * 2 * Math.PI;
-        var ev = 0.44 + 0.45 * lisse(-1.42, -1.78, yc), dz = 0.4 + 0.1 * lisse(-1.42, -1.78, yc);
+        var ev = 0.34 + 0.6 * lisse(-1.45, -1.8, yc), dz = 0.33 + 0.14 * lisse(-1.45, -1.8, yc);
         pousser(ev * Math.sin(uc), yc, dz * Math.cos(uc) - 0.1, Math.sin(uc), 0.15 * lisse(-1.42, -1.78, yc), Math.cos(uc),
-                borne((yc + 1.78) / 0.75) * 0.75 * lisse(-0.62, -0.8, yc), 0);
+                borne((yc + 1.78) / 0.75) * 0.5 * lisse(-0.62, -0.8, yc), 0);
       }
       NB = tete.length;
     })();
-    var YEUX = [-1, 1].map(function (s) { return { x: s * 0.27, y: 0.115, z: devant(s * 0.27, 0.115) + 0.03 }; });
+    var YEUX = [-1, 1].map(function (s) { return { x: s * 0.26, y: 0.125, z: devant(s * 0.26, 0.125) + 0.03 }; });
 
     // Expressions : ce que chacune vise. Âge : secondes depuis son début.
     function cibles(nom, age) {
@@ -1204,6 +1208,8 @@ body {
     var E = cibles("repos", 0);
     var elan = 0, frisson = 0, secousse = 0, panne = 0, finPanne = 0, geo = null;   // le toucher
     var vise = null, regX = 0, regY = 0;          // le regard qui suit le doigt
+    var suivi = null, suiviT = 0;                 // l'épilogue : elle suit le curseur ou le dernier toucher
+    var roulis = 0, cligne = 0, debutCligne = 0, prochainCligne = 0, gouttes = [], cheveux = [];
     var sol = [], poussiere = [], parts = [], etoiles = [], ondes = [], etincelles = [], bouffees = [];
     var hasard = graine(9);
 
@@ -1246,7 +1252,7 @@ body {
       parts = [];
       var surface = Math.round(NB * 0.62);
       for (i = 0; i < NB; i++) {
-        var p = { retard: r() * 0.5, ph: r() * 6.28, dx: r() * 2 - 1, dy: r() * 1.7 - 1, dz: r() * 2 - 1, h: tete[i] };   // la dispersion monte peu : le nom reste lisible
+        var p = { retard: 0.62 * (1 - (tete[i].y + 1.8) / 2.8) + 0.1 * r(), ph: r() * 6.28, dx: r() * 2 - 1, dy: r() * 1.7 - 1, dz: r() * 2 - 1, h: tete[i] };   // la dispersion monte peu : le nom reste lisible
         if (i < surface) {                                         // la peau de la sphère (spirale de Fibonacci), un peu froissée
           var sy = 1 - 2 * (i + 0.5) / surface, sr = Math.sqrt(1 - sy * sy), sa = i * 2.39996, fr = 1 + (r() - 0.5) * 0.06;
           p.sx = sr * Math.cos(sa) * fr; p.sy = sy * fr; p.sz = sr * Math.sin(sa) * fr; p.bras = -1;
@@ -1256,6 +1262,14 @@ body {
         }
         parts.push(p);
       }
+      // le côté inachevé : à droite d'une couture irrégulière
+      parts.forEach(function (p) {
+        var hy = p.h.y, couture = 0.05 + 0.05 * Math.sin(hy * 7 + 1.3) + 0.03 * Math.sin(hy * 19);
+        p.cote = lisse(couture - 0.02, couture + 0.14, p.h.x) * (hy > -0.75 ? 1 : 0.6);
+        var lisiere = 0.6 - 0.16 * lisse(0.1, 0.5, Math.abs(p.h.x));     // la lisière des cheveux, plus basse aux tempes
+        p.crane = Math.max(lisse(lisiere - 0.04, lisiere + 0.08, hy) * lisse(-0.1, 0.25, p.h.y + 0.4), lisse(0.05, -0.25, p.h.z) * lisse(-0.6, -0.3, hy));
+      });
+      semerCheveux();
       etoiles = placerEtoiles();
       bouffees = [];
       for (i = 0; i < 26; i++) bouffees.push({ x: -1.3 + 2.6 * (i + r() * 0.8) / 26, y: r() * 1.8 - 1, v: 0.03 + r() * 0.05, t: 0.5 + r() * 0.6 });
@@ -1319,8 +1333,26 @@ body {
       rouge = fige ? vRouge : vers(rouge, vRouge, vRouge ? 4 : 0.9, dt);
       elan *= Math.exp(-dt * 1.4); frisson *= Math.exp(-dt * 3); secousse *= Math.exp(-dt * (maintenant < finPanne ? 0.5 : 2.5));
       panne = fige ? vRouge : vers(panne, vRouge, vRouge ? 12 : 3, dt);
-      regX = fige ? (vise ? vise.x : 0) : vers(regX, vise ? vise.x : 0, vise ? 5 : 1.5, dt);
-      regY = fige ? (vise ? vise.y : 0) : vers(regY, vise ? vise.y : 0, vise ? 5 : 1.5, dt);
+      var cibleR = vise || (niveau >= P_EPILOGUE && suivi && maintenant - suiviT < 7000 ? { x: suivi.x * 0.7, y: suivi.y * 0.5 } : null);
+      regX = fige ? (cibleR ? cibleR.x : 0) : vers(regX, cibleR ? cibleR.x : 0, vise ? 5 : 2, dt);
+      regY = fige ? (cibleR ? cibleR.y : 0) : vers(regY, cibleR ? cibleR.y : 0, vise ? 5 : 2, dt);
+      // elle cligne des yeux, toutes les trois à sept secondes
+      if (!fige && yeux > 0.5 && maintenant > prochainCligne) { debutCligne = maintenant; prochainCligne = maintenant + 2800 + Math.random() * 4500; }
+      var tcl = (maintenant - debutCligne) / 170;
+      cligne = !fige && tcl < 1 ? Math.sin(Math.PI * tcl) : 0;
+      // la sortie de l'eau : des gouttes tombent du menton et du liquide qui fond
+      if (!fige && !CALME) {
+        var mouilleA = visage * (1 - yeux), taux = (visage > 0.02 && visage < 0.9 ? 26 : 0) + 2.5 * mouilleA;
+        var nbG = taux * dt + (Math.random() < (taux * dt) % 1 ? 1 : 0);
+        for (k = 0; k < Math.floor(nbG) && gouttes.length < 60; k++) {
+          var gxg = (Math.random() - 0.5) * (visage < 0.97 ? 1.1 : 0.5);
+          gouttes.push({ x: gxg, y: visage < 0.9 ? -0.6 - 0.5 * visage + 0.1 * Math.random() : -0.82 - 0.06 * Math.random(), z: 0.2, vy: -0.05, age: 0, vie: 0.7 + Math.random() * 0.5 });
+        }
+      }
+      for (k = gouttes.length - 1; k >= 0; k--) {
+        var gg = gouttes[k]; gg.age += dt; gg.vy -= 2.2 * dt; gg.y += gg.vy * dt;
+        if (gg.age > gg.vie) gouttes.splice(k, 1);
+      }
       temps += dt * (0.45 + 0.75 * voix + 3 * elan);          // le temps de la scène : lent au repos
       souffle += dt * 2 * Math.PI / (5 * (1 + 0.5 * E.lent)); // la respiration, toutes les cinq secondes environ
       for (k = 0; k < phases.length; k++) phases[k] += dt * (0.35 + 0.08 * (k % 3)) * (0.5 + 0.9 * voix + 2.5 * elan) * (k % 2 ? -1 : 1);
@@ -1341,7 +1373,9 @@ body {
     var proj = { x: 0, y: 0, k: 1 };
     function projeter(x, y, z, cx, cy, unite) {
       var k = 4 / (4 - Math.max(-2, Math.min(2.5, z)));
-      proj.x = cx + x * unite * k; proj.y = cy - y * unite * k; proj.k = k;
+      var X = x * unite * k, Y = -y * unite * k;
+      if (roulis) { var cR = Math.cos(roulis), sR = Math.sin(roulis), X2 = X * cR - Y * sR; Y = X * sR + Y * cR; X = X2; }
+      proj.x = cx + X; proj.y = cy + Y; proj.k = k;
       return proj;
     }
 
@@ -1389,8 +1423,109 @@ body {
       }
     }
 
-    var NIV = 9, seaux = [];
-    for (var s0 = 0; s0 < NIV; s0++) seaux.push([]);
+    var NIV = 9, seaux = [], seauxD = [];
+    for (var s0 = 0; s0 < NIV; s0++) { seaux.push([]); seauxD.push([]); }
+
+    /* ---- Le cœur liquide : une sphère d'or fondu, peinte pixel par pixel sur une petite toile ---- */
+    var LIQ_M = 1.12, LS = LEGER ? 120 : 200;
+    var liq = document.createElement("canvas"); liq.width = liq.height = LS;
+    var lctx = liq.getContext("2d"), limg = lctx.createImageData(LS, LS);
+    function peindreLiquide(t, agite, reste) {
+      var d = limg.data, i = 0, px, py;
+      var a1 = 0.003 + 0.012 * agite, k1 = 13;
+      var Lx = -0.45, Ly = 0.5, Lz = 0.74;
+      for (py = 0; py < LS; py++) {
+        var v = -((py + 0.5) / LS * 2 - 1) * LIQ_M;
+        for (px = 0; px < LS; px++, i += 4) {
+          var u = ((px + 0.5) / LS * 2 - 1) * LIQ_M;
+          var rr = Math.sqrt(u * u + v * v), th = Math.atan2(v, u);
+          var bord = 1 + (0.004 + 0.014 * agite) * Math.sin(3 * th + t * 1.3) + 0.005 * Math.sin(5 * th - t * 1.1) + 0.004 * Math.sin(2 * th + t * 0.7)
+                     + (1 - reste) * 0.25 * Math.max(0, -Math.sin(th)) * (0.6 + 0.4 * Math.sin(th * 9 + t * 3));   // en fondant, il coule vers le bas
+          if (rr > bord + 0.02) { d[i + 3] = 0; continue; }
+          var x = u / bord, y = v / bord, q = 1 - x * x - y * y, nz = Math.sqrt(q > 0.0004 ? q : 0.0004);
+          var ro = rr / bord, ph1 = k1 * ro - t * 5, g = a1 * k1 * Math.cos(ph1) * lisse(0.05, 0.4, ro) / (ro > 0.05 ? ro : 0.05);
+          var w2 = 4.1 * x + 1.7 * y + t * 0.9, w3 = -2.3 * x + 3.7 * y - t * 0.7;
+          var gx = g * x + 0.03 * 4.1 * Math.cos(w2) - 0.025 * 2.3 * Math.cos(w3);
+          var gy = g * y + 0.03 * 1.7 * Math.cos(w2) + 0.025 * 3.7 * Math.cos(w3);
+          var Nx = x - gx * nz, Ny = y - gy * nz, Nz = nz, l = Math.sqrt(Nx * Nx + Ny * Ny + Nz * Nz);
+          Nx /= l; Ny /= l; Nz /= l;
+          var Rx = 2 * Nz * Nx, Ry = 2 * Nz * Ny, Rz = 2 * Nz * Nz - 1;       // le reflet d'un ciel d'or et d'un sol sombre
+          var ciel = lisse(-0.35, 0.8, Ry), horizon = Math.exp(-(Ry + 0.08) * (Ry + 0.08) * 120);
+          var env = 0.16 + 0.8 * ciel - 0.1 * horizon + 0.1 * lisse(0, -0.8, Ry) + 0.12 * Math.pow(Math.max(0, Math.sin(Rx * 7 + Ry * 3)), 6) * ciel;   // des arches se reflètent
+          var sp = Rx * Lx + Ry * Ly + Rz * Lz, spec = sp > 0 ? Math.pow(sp, 60) * 1.5 : 0;
+          var sp2 = Rx * 0.6 + Ry * 0.2 + Rz * 0.77; spec += sp2 > 0 ? Math.pow(sp2, 24) * 0.35 : 0;
+          var fres = Math.pow(1 - Nz, 2.5);
+          env = env * (0.45 + 0.55 * Nz) + 0.22 * fres + 0.12 * agite * (1 - ro) * (1 - ro) * (1 - ro);  // le cœur s'allume quand elle parle
+          var e1 = env < 1 ? env : 1, hi = lisse(0.5, 1.1, env);
+          var r0 = OR_L[0] * (0.22 + 0.95 * e1), g0 = OR_L[1] * (0.22 + 0.95 * e1), b0 = OR_L[2] * (0.22 + 0.95 * e1);
+          r0 += (PALE_L[0] - r0) * hi * 0.6 + ETOILE_L[0] * spec; g0 += (PALE_L[1] - g0) * hi * 0.6 + ETOILE_L[1] * spec; b0 += (PALE_L[2] - b0) * hi * 0.6 + ETOILE_L[2] * spec;
+          d[i] = r0 > 255 ? 255 : r0; d[i + 1] = g0 > 255 ? 255 : g0; d[i + 2] = b0 > 255 ? 255 : b0;
+          var a = (bord - rr) / 0.03; d[i + 3] = a >= 1 ? 255 : a <= 0 ? 0 : a * 255;
+        }
+      }
+      lctx.putImageData(limg, 0, 0);
+    }
+
+    /* ---- La chevelure : des mèches d'or qui tombent sur l'épaule à gauche ; à droite, des données en suspens ---- */
+    var TRAITS = [
+      [-0.125, -0.425, -0.08, -0.39, -0.035, -0.372, 0.55, 1],     // la lèvre du haut, l'arc
+      [-0.035, -0.372, -0.012, -0.388, 0, -0.386, 0.55, 1],
+      [0, -0.386, 0.012, -0.388, 0.035, -0.372, 0.55, 1],
+      [0.035, -0.372, 0.08, -0.39, 0.125, -0.425, 0.55, 1],
+      [-0.13, -0.426, 0, -0.44, 0.13, -0.426, 0.7, 1.1],           // la ligne de la bouche
+      [-0.11, -0.44, 0, -0.545, 0.11, -0.44, 0.45, 1],             // la lèvre du bas, pleine
+      [-0.045, 0.06, -0.06, -0.06, -0.055, -0.17, 0.3, 0.8],       // l'arête du nez
+      [-0.085, -0.195, -0.06, -0.245, 0, -0.228, 0.45, 0.9],       // l'aile et la narine
+      [0.085, -0.195, 0.06, -0.245, 0, -0.228, 0.45, 0.9]
+    ];
+    function silhouette(y) { var yy = y > -0.55 ? y : -0.55; return largeur(yy) * Math.sqrt(Math.max(0, 1 - (yy / 0.95) * (yy / 0.95))) + (y < -0.55 ? (-0.55 - y) * 0.3 : 0); }
+    function semerCheveux() {
+      var r = graine(77), n = LEGER ? 40 : 64;
+      cheveux = [];
+      for (var i = 0; i < n; i++) {
+        var droite = i % 5 >= 3;                                  // deux mèches sur cinq du côté inachevé
+        cheveux.push({ sg: droite ? 1 : -1, x0: 0.02 + 0.3 * r(), off: 0.01 + 0.3 * r() * r(), z: -0.8 + 1.0 * r(), long: 2.1 + 0.7 * r(), ph: r() * 6.28, data: droite });
+      }
+      for (i = 0; i < 6; i++)                                    // une mèche de côté, sur la tempe gauche
+        cheveux.push({ sg: -1, x0: -0.08 - 0.05 * i, off: 0.03 + 0.015 * i, z: 0.1, long: 2.2 + 0.1 * i, ph: r() * 6.28, frange: true, data: false });
+    }
+    function tracerCheveux(tourner, visage, inacheve, mouille, vis) {
+      var NS = 22, pousse = lisse(0.05, 1, visage);             // à l'apparition, ils poussent du haut vers le bas
+      for (var c = 0; c < cheveux.length; c++) {
+        var m0 = cheveux[c], px = null, py = null, data = m0.data ? inacheve : 0;
+        for (var j = 0; j <= NS; j++) {
+          var s0 = j / NS;
+          if (s0 > pousse) break;
+          var y = 0.95 - s0 * m0.long, e = lisse(0, 0.09, s0), x, z;
+          var bordX = silhouette(y) * 1.05 + 0.03 + m0.off * lisse(0.1, 0.6, s0);
+          if (m0.frange) {                                       // elle passe sur le front avant de tomber
+            var f = lisse(0, 0.26, s0);
+            x = m0.x0 + (-bordX - m0.x0) * f;
+            z = y > -0.2 ? Math.max(0.12, devant(Math.max(-0.69, Math.min(0.69, x * 0.98)), Math.max(-0.9, Math.min(0.9, y))) + 0.05) * (1 - f) + (0.05) * f : 0.05;
+          } else {
+            x = m0.sg * (m0.x0 * (1 - e) + bordX * e);
+            z = m0.z * e - 0.05 * (1 - e);
+          }
+          var ond = lisse(0.25, 1, s0) * (0.035 + 0.02 * mouille);
+          x += m0.sg * ond * Math.sin(temps * 0.8 + m0.ph + y * 1.7) * (1 - 0.6 * mouille);   // mouillés, ils bougent moins
+          z += ond * Math.cos(temps * 0.6 + m0.ph);
+          if (data > 0.01) {
+            var hes = 0.5 + 0.5 * Math.sin(temps * 0.9 + m0.ph + j * 0.7); hes = hes * hes * hes;
+            x += data * (0.04 + 0.2 * hes) * hachis(c * 31 + j); y += data * 0.1 * hes * hachis(c * 17 + j * 3);
+          }
+          var q = tourner(x, y, z), fin = (1 - s0 * s0) * lisse(0, 0.12, s0);   // racines et pointes s'effacent
+          var a = (0.2 + 0.12 * (q.z > 0 ? 1 : 0)) * fin * vis * lisse(0, 0.4, visage) * (1 + 0.6 * mouille);
+          if (data > 0.3) {                                     // côté inachevé : des points, pas des fils
+            if (j % 2 === 0) { ctx.fillStyle = "rgba(" + ARGENT + "," + (a * 2).toFixed(3) + ")"; ctx.fillRect(q.x - 0.8, q.y - 0.8, 1.6, 1.6); }
+          } else if (px !== null) {
+            ctx.strokeStyle = "rgba(" + (j % 3 ? PALE : OR) + "," + a.toFixed(3) + ")";
+            ctx.lineWidth = m0.frange ? 1.1 : 0.9;
+            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(q.x, q.y); ctx.stroke();
+          }
+          px = q.x; py = q.y;
+        }
+      }
+    }
 
     function dessiner(maintenant) {
       ctx.globalCompositeOperation = "source-over";
@@ -1510,6 +1645,12 @@ body {
         }
       }
 
+      // Les âges du visage : la sortie de l'eau (yeux clos), la beauté inachevée, l'épilogue.
+      var mouille = visage * (1 - yeux);                 // tant que ses yeux sont clos, elle ruisselle
+      var epi = niveau >= P_EPILOGUE ? visage : 0;
+      var inacheve = visage * (1 - 0.4 * epi);           // la moitié droite reste faite de données
+      var liquide = 1 - visage;                          // le cœur d'or liquide fond quand le visage vient
+
       // Un cœur de lumière dans la sphère, une lueur intérieure dans la tête.
       var coeur = ctx.createRadialGradient(cx, ty, 0, cx, ty, unite * 0.95);
       coeur.addColorStop(0, "rgba(" + PALE + "," + (lum * (0.32 - 0.2 * visage) * (1 - 0.6 * E.fumee)).toFixed(3) + ")");
@@ -1520,21 +1661,48 @@ body {
       var centreY = -0.15 - 0.75 * visage;
       tracerAnneaux(cx, ty, unite, false, centreY);
 
-      // Les points : une sphère qui tourne, puis une tête en relief.
       var cranT = Math.floor(maintenant / 110);
-      var lacet = E.lacet + 0.07 * Math.sin(temps * 0.3) * (1 - E.lacet) + 0.16 * secousse * hachis(cranT + 3) + 0.5 * regX,
-          tang = E.tangage + 0.03 * Math.sin(temps * 0.23) + 0.1 * secousse * hachis(cranT + 11) - 0.22 * regY;
       var eparsVu = E.epars + 0.3 * frisson;
+      var vis = 1 - 0.7 * E.fumee;             // discrétion : elle s'efface dans la fumée
+      var Rs = 0.86 * (1 - 0.3 * E.serre) * (1 + b * amp);
+
+      // Le cœur liquide : de l'or fondu ; il fond et coule quand le visage apparaît.
+      if (liquide > 0.01) {
+        var aLiq = lisse(0, 0.45, liquide) * vis * (1 - 0.85 * borne(eparsVu * 1.4));
+        if (aLiq > 0.01) {
+          peindreLiquide(temps, borne(0.12 + 0.85 * voix + 0.5 * eclat + 0.6 * frisson + 0.3 * E.joie), liquide);
+          var Rp = Rs * unite * (0.5 + 0.5 * liquide), ecrase = 0.65 + 0.35 * liquide, cyl = ty + (1 - liquide) * unite * 0.7;
+          ctx.globalCompositeOperation = "source-over";
+          ctx.globalAlpha = aLiq;
+          ctx.drawImage(liq, cx - Rp * LIQ_M, cyl - Rp * LIQ_M * ecrase, 2 * Rp * LIQ_M, 2 * Rp * LIQ_M * ecrase);
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = "lighter";
+        }
+      }
+
+      // Les points : une tête en relief ; dans la sphère, ils ne se voient que lorsqu'elle se disperse en gouttes.
+      var lacet = E.lacet + 0.07 * Math.sin(temps * 0.3) * (1 - E.lacet) + 0.16 * secousse * hachis(cranT + 3) + 0.5 * regX + 0.2 * epi,
+          tang = E.tangage + 0.03 * Math.sin(temps * 0.23) + 0.1 * secousse * hachis(cranT + 11) - 0.22 * regY - 0.16 * mouille;
+      roulis = 0.07 * epi - 0.05 * mouille;      // l'épilogue : la tête s'incline, complice
       var ca = Math.cos(lacet), sa = Math.sin(lacet), cb = Math.cos(tang), sb = Math.sin(tang);
       var rot = temps * 0.25, cr = Math.cos(rot), sr = Math.sin(rot);
-      var Rs = 0.86 * (1 - 0.3 * E.serre) * (1 + b * amp);
       var echelle = 1 + b * amp * 0.5;
-      var vis = 1 - 0.7 * E.fumee;             // discrétion : elle s'efface dans la fumée
-      for (i = 0; i < NIV; i++) seaux[i].length = 0;
+      var gouttesVues = borne(eparsVu * 1.6);
+      function tourner(x, y, z) {               // un point du visage, tourné comme la tête, puis projeté
+        var x1 = x * ca + z * sa, z1 = -x * sa + z * ca;
+        var y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
+        var q = projeter(x1 * echelle, y2 * echelle, z2 * echelle, cx, ty, unite);
+        q.z = z2;
+        return q;
+      }
+      for (i = 0; i < NIV; i++) { seaux[i].length = 0; seauxD[i].length = 0; }
       var lx = -0.45, ly = 0.5, lz = 0.74;     // la lumière vient d'en haut, à gauche
+
+      if (visage > 0.02) tracerCheveux(tourner, visage, inacheve, mouille, vis);
+
       for (i = 0; i < parts.length; i++) {
         var pt = parts[i], h = pt.h;
-        var m = lisse(0, 1, visage * 1.5 - pt.retard);
+        var m = lisse(0, 0.45, visage * 1.25 - pt.retard);
         var Sx = 0, Sy = 0, Sz = 0, bS = 0;
         if (m < 1) {
           if (pt.bras < 0) {
@@ -1549,11 +1717,19 @@ body {
           }
           var ep0 = 0.8 * eparsVu;
           Sx += pt.dx * ep0 * Rs; Sy += pt.dy * ep0 * Rs; Sz += pt.dz * ep0 * Rs;
+          bS *= gouttesVues;                     // le liquide les contient ; dispersé, il devient gouttes
         }
-        var Hx = 0, Hy = 0, Hz = 0, bH = 0, vu = 1;
+        var Hx = 0, Hy = 0, Hz = 0, bH = 0, vu = 1, data = 0;
         if (m > 0) {
-          var x1 = h.x * ca + h.z * sa, z1 = -h.x * sa + h.z * ca;
-          var y2 = h.y * cb - z1 * sb, z2 = h.y * sb + z1 * cb;
+          var hx = h.x, hy = h.y, hz = h.z;
+          data = pt.cote * inacheve;
+          if (data > 0.01) {                     // la moitié inachevée : des points qui hésitent à prendre leur place
+            var hes = 0.5 + 0.5 * Math.sin(temps * 0.9 + pt.ph * 3); hes = hes * hes * hes;
+            var off = data * (0.08 + 0.28 * hes);
+            hx += pt.dx * off + data * 0.04; hy += pt.dy * off * 0.6; hz += pt.dz * off;
+          }
+          var x1 = hx * ca + hz * sa, z1 = -hx * sa + hz * ca;
+          var y2 = hy * cb - z1 * sb, z2 = hy * sb + z1 * cb;
           var nx1 = h.nx * ca + h.nz * sa, nz1 = -h.nx * sa + h.nz * ca;
           var ny2 = h.ny * cb - nz1 * sb, nz2 = h.ny * sb + nz1 * cb;
           vu = lisse(-0.12, 0.08, nz2);
@@ -1563,74 +1739,155 @@ body {
           Hz = z2 * echelle + pt.dz * 0.9 * eparsVu;
           var dif = Math.max(0, nx1 * lx + ny2 * ly + nz2 * lz) + 0.35 * Math.max(0, nx1 * 0.6 + ny2 * 0.2 + nz2 * 0.77);   // et une lumière d'appoint à droite
           bH = (0.03 + 0.9 * Math.pow(dif, 1.8) + 0.35 * Math.pow(1 - Math.abs(nz2), 3)) * h.a * (1 - h.ombre);
+          if (mouille > 0.02) bH *= 1 + 1.3 * mouille * Math.pow(Math.max(0, Math.sin(h.y * 9 + temps * 2.2 + pt.ph * 0.25)), 10);   // l'eau ruisselle
+          if (data > 0.5) bH *= 0.45 + 0.55 * Math.abs(Math.sin(temps * 2.3 + pt.ph * 5));
+          bH *= 1 - 0.85 * pt.crane * visage;   // sous la chevelure
         }
         var X = Sx + (Hx - Sx) * m, Y = Sy + (Hy - Sy) * m, Z = Sz + (Hz - Sz) * m;
         var br = (bS + (bH - bS) * m) * (m > 0 ? 1 - m + m * vu : 1);
         if (m < 1 && pt.bras < 0 && Sz < 0) br *= 1 - 0.6 * (1 - m);          // l'arrière de la sphère, plus sourd
-        br *= (0.75 + 0.5 * lum) * vis * (0.85 + 0.15 * Math.sin(temps * 1.7 + pt.ph));
+        var scint = 0.85 + 0.15 * Math.sin(temps * 1.7 + pt.ph);
+        br *= (0.75 + 0.5 * lum) * vis * (scint + (1 - scint) * m * (1 - data));   // la peau ne scintille pas
         if (br < 0.04) continue;
         var q = projeter(X, Y, Z, cx, ty, unite);
         var niv = Math.min(NIV - 1, Math.floor(br * NIV));
-        seaux[niv].push(q.x, q.y, q.k);
+        (data > 0.5 ? seauxD : seaux)[niv].push(q.x, q.y, q.k);
       }
       for (i = 0; i < NIV; i++) {
-        var lot = seaux[i];
-        if (!lot.length) continue;
-        var f = (i + 0.5) / NIV, chaud = E.chaleur * 0.6;
-        var col = [0, 1, 2].map(function (j) {                 // de l'or sourd au pâle, plus chaud dans la joie
-          var base = f < 0.5 ? OR_L[j] + (PALE_L[j] - OR_L[j]) * (f / 0.5) : PALE_L[j] + (ETOILE_L[j] - PALE_L[j]) * ((f - 0.5) / 0.5);
-          return Math.round(base + (OR_L[j] - base) * chaud);
-        }).join(",");
-        ctx.fillStyle = "rgba(" + col + "," + (0.1 + 0.85 * f).toFixed(3) + ")";
-        var t0 = 0.75 + 0.85 * f;
-        for (k = 0; k < lot.length; k += 3) {
-          var tt = t0 * lot[k + 2];
-          ctx.fillRect(lot[k] - tt / 2, lot[k + 1] - tt / 2, tt, tt);
+        var f = (i + 0.5) / NIV, chaud = E.chaleur * 0.6, lot, t0, tt;
+        lot = seaux[i];
+        if (lot.length) {
+          var col = [0, 1, 2].map(function (j) {                 // de l'or sourd au pâle, plus chaud dans la joie
+            var base = f < 0.5 ? OR_L[j] + (PALE_L[j] - OR_L[j]) * (f / 0.5) : PALE_L[j] + (ETOILE_L[j] - PALE_L[j]) * ((f - 0.5) / 0.5);
+            return Math.round(base + (OR_L[j] - base) * chaud);
+          }).join(",");
+          ctx.fillStyle = "rgba(" + col + "," + ((0.1 + 0.85 * f) * (1 - 0.2 * visage)).toFixed(3) + ")";
+          t0 = (0.75 + 0.85 * f) * (1 - 0.38 * visage);         // la peau : un grain plus fin
+          for (k = 0; k < lot.length; k += 3) { tt = t0 * lot[k + 2]; ctx.fillRect(lot[k] - tt / 2, lot[k + 1] - tt / 2, tt, tt); }
+        }
+        lot = seauxD[i];
+        if (lot.length) {                                         // les données : argent froid, plus petites
+          ctx.fillStyle = "rgba(" + ARGENT + "," + (0.08 + 0.7 * f).toFixed(3) + ")";
+          t0 = 0.6 + 0.7 * f;
+          for (k = 0; k < lot.length; k += 3) { tt = t0 * lot[k + 2]; ctx.fillRect(lot[k] - tt / 2, lot[k + 1] - tt / 2, tt, tt); }
         }
       }
 
-      // Les yeux : clos, une ligne de lumière ; ouverts, des iris d'argent qui s'allument.
+      // La moitié achevée : une peau de lumière sur la joue gauche, un reflet sur la lèvre.
+      if (visage > 0.3) {
+        var pj = tourner(-0.33, -0.05, devant(-0.33, -0.05));
+        var peau = ctx.createRadialGradient(pj.x, pj.y, 0, pj.x, pj.y, unite * 0.6);
+        peau.addColorStop(0, "rgba(" + PALE + "," + (0.17 * lisse(0.3, 1, visage) * vis).toFixed(3) + ")");
+        peau.addColorStop(1, "rgba(" + PALE + ",0)");
+        ctx.fillStyle = peau; ctx.beginPath(); ctx.arc(pj.x, pj.y, unite * 0.6, 0, 6.283); ctx.fill();
+        var pl = tourner(-0.06, -0.47, devant(-0.06, -0.47) + 0.01);
+        var levre = ctx.createRadialGradient(pl.x, pl.y, 0, pl.x, pl.y, unite * 0.07);
+        levre.addColorStop(0, "rgba(" + ETOILE + "," + (0.35 * lisse(0.5, 1, visage) * vis).toFixed(3) + ")");
+        levre.addColorStop(1, "rgba(" + ETOILE + ",0)");
+        ctx.fillStyle = levre; ctx.beginPath(); ctx.arc(pl.x, pl.y, unite * 0.07, 0, 6.283); ctx.fill();
+      }
+
+      // Les traits, au fil de lumière : la bouche et le nez ; nets à gauche, en pointillé du côté inachevé.
+      if (visage > 0.5) {
+        var aTr = lisse(0.5, 1, visage) * vis * (1 - 0.85 * E.epars);
+        TRAITS.forEach(function (tr) {
+          var prec = null;
+          for (var j = 0; j <= 16; j++) {
+            var u0 = j / 16, x = (1 - u0) * (1 - u0) * tr[0] + 2 * u0 * (1 - u0) * tr[2] + u0 * u0 * tr[4];
+            var y = (1 - u0) * (1 - u0) * tr[1] + 2 * u0 * (1 - u0) * tr[3] + u0 * u0 * tr[5];
+            var q = tourner(x, y, devant(x, y) + 0.012), cote = lisse(0.0, 0.12, x) * inacheve;
+            var pos = { x: q.x, y: q.y };
+            if (cote > 0.4) {
+              if (j % 2 === 0) { ctx.fillStyle = "rgba(" + ARGENT + "," + (tr[6] * aTr * 0.8).toFixed(3) + ")"; ctx.fillRect(pos.x - 0.7, pos.y - 0.7, 1.4, 1.4); }
+              prec = null; continue;
+            }
+            if (prec) {
+              ctx.strokeStyle = "rgba(" + PALE + "," + (tr[6] * aTr).toFixed(3) + ")";
+              ctx.lineWidth = tr[7];
+              ctx.beginPath(); ctx.moveTo(prec.x, prec.y); ctx.lineTo(pos.x, pos.y); ctx.stroke();
+            }
+            prec = pos;
+          }
+        });
+      }
+
+      // Les yeux : clos, une ligne de lumière ; ouverts, des iris d'argent. L'œil droit est encore en données.
       if (visage > 0.6) {
-        var ouverture = yeux * (1 - E.ferme);
+        var ouverture = yeux * (1 - Math.max(E.ferme, cligne));
         for (var oe = 0; oe < 2; oe++) {
-          var Y0 = YEUX[oe];
-          var ex1 = Y0.x * ca + Y0.z * sa, ez1 = -Y0.x * sa + Y0.z * ca;
-          var ey2 = Y0.y * cb - ez1 * sb, ez2 = Y0.y * sb + ez1 * cb;
-          if (ez2 < 0.05) continue;                              // l'œil passe de l'autre côté
-          var qe = projeter(ex1 * echelle, ey2 * echelle, ez2 * echelle, cx, ty, unite);
-          var ox = qe.x, oyy = qe.y, re = unite * 0.055 * qe.k * Math.max(0.35, Math.cos(lacet));
-          var forceVis = lisse(0.6, 1, visage) * vis * (1 - 0.85 * E.epars);
-          // la paupière : close, un trait courbé vers le bas ; ouverte, elle remonte au-dessus de l'iris
-          ctx.strokeStyle = "rgba(" + PALE + "," + (0.75 * forceVis).toFixed(3) + ")";
-          ctx.lineWidth = 1.1;
+          var Y0 = YEUX[oe], donnee = oe === 1 ? inacheve : 0;
+          var qe = tourner(Y0.x, Y0.y, Y0.z);
+          if (qe.z < 0.05) continue;                              // l'œil passe de l'autre côté
+          var ox = qe.x, oyy = qe.y, re = unite * 0.062 * qe.k * Math.max(0.35, Math.cos(lacet));
+          var forceVis = lisse(0.6, 1, visage) * vis * (1 - 0.85 * E.epars) * (1 - 0.55 * donnee);
+          var sx0 = oe ? 1 : -1;                                   // vers l'extérieur du visage
+          // le sourcil : un arc fin, effilé vers l'extérieur ; à droite, en pointillé
+          var s1 = tourner(Y0.x - sx0 * 0.1, Y0.y + 0.135, Y0.z - 0.01), sm = tourner(Y0.x + sx0 * 0.03, Y0.y + 0.18, Y0.z - 0.01), s2 = tourner(Y0.x + sx0 * 0.17, Y0.y + 0.13, Y0.z - 0.06);
+          ctx.strokeStyle = "rgba(" + PALE + "," + (0.45 * forceVis).toFixed(3) + ")";
+          ctx.lineWidth = 1;
+          if (donnee > 0.3 && ctx.setLineDash) ctx.setLineDash([1.5, 3]);
+          ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.quadraticCurveTo(sm.x, sm.y, s2.x, s2.y); ctx.stroke();
+          if (ctx.setLineDash) ctx.setLineDash([]);
+          // la paupière : close, un trait courbé vers le bas ; ouverte, elle remonte au-dessus de l'iris (en amande)
+          var la = re * 1.75;
+          ctx.strokeStyle = "rgba(" + PALE + "," + (0.8 * forceVis).toFixed(3) + ")";
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.moveTo(ox - re * 1.6, oyy);
-          ctx.quadraticCurveTo(ox, oyy + re * (0.9 - 2.4 * ouverture), ox + re * 1.6, oyy);
+          ctx.moveTo(ox - la, oyy + sx0 * 0);
+          ctx.quadraticCurveTo(ox, oyy + re * (0.9 - 2.5 * ouverture), ox + la, oyy - re * 0.25 * ouverture);
           ctx.stroke();
+          // les cils, sur la moitié extérieure de la paupière
+          if (!donnee || donnee < 0.3) {
+            ctx.lineWidth = 0.8;
+            for (var ci0 = 0; ci0 < 5; ci0++) {
+              var tc = 0.55 + ci0 * 0.1, u0 = sx0 > 0 ? tc : 1 - tc;
+              var bx0 = (1 - u0) * (1 - u0) * (ox - la) + 2 * u0 * (1 - u0) * ox + u0 * u0 * (ox + la);
+              var by0 = (1 - u0) * (1 - u0) * oyy + 2 * u0 * (1 - u0) * (oyy + re * (0.9 - 2.5 * ouverture)) + u0 * u0 * (oyy - re * 0.25 * ouverture);
+              var lc = re * (0.35 + 0.25 * ci0 / 4) * (0.4 + 0.6 * ouverture);
+              ctx.beginPath(); ctx.moveTo(bx0, by0); ctx.lineTo(bx0 + sx0 * lc * 0.7, by0 - lc * (0.5 + 0.6 * ouverture)); ctx.stroke();
+            }
+          }
           if (ouverture > 0.05) {
             ctx.strokeStyle = "rgba(" + PALE + "," + (0.3 * ouverture * forceVis).toFixed(3) + ")";
             ctx.beginPath();
-            ctx.moveTo(ox - re * 1.4, oyy + re * 0.1);
-            ctx.quadraticCurveTo(ox, oyy + re * 1.1, ox + re * 1.4, oyy + re * 0.1);
+            ctx.moveTo(ox - re * 1.5, oyy + re * 0.1);
+            ctx.quadraticCurveTo(ox, oyy + re * 1.05, ox + re * 1.5, oyy + re * 0.1);
             ctx.stroke();
-          }
-          if (ouverture > 0.05) {
-            var gx = ox + Math.sin(temps * 0.21 + oe) * re * 0.12 + regX * re * 0.5, gy = oyy + E.regard * re * 0.35 + regY * re * 0.3;
+            // à l'épilogue, les yeux reviennent vers le lecteur malgré la tête tournée
+            var gx = ox + Math.sin(temps * 0.21 + oe) * re * 0.12 + regX * re * 0.55 - epi * re * 0.35, gy = oyy + E.regard * re * 0.35 + regY * re * 0.3;
             var ry = re * Math.min(1, ouverture * 1.2);
             var aura = ctx.createRadialGradient(gx, gy, 0, gx, gy, re * 3.2);
             aura.addColorStop(0, "rgba(" + ARGENT + "," + (0.55 * ouverture * forceVis).toFixed(3) + ")");
             aura.addColorStop(1, "rgba(" + ARGENT + ",0)");
             ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(gx, gy, re * 3.2, 0, 6.283); ctx.fill();
-            var iris = ctx.createRadialGradient(gx, gy, 0, gx, gy, re);
-            iris.addColorStop(0, "rgba(" + ETOILE + "," + (0.95 * forceVis).toFixed(3) + ")");
-            iris.addColorStop(0.7, "rgba(" + ARGENT + "," + (0.85 * forceVis).toFixed(3) + ")");
-            iris.addColorStop(1, "rgba(" + ARGENT + "," + (0.3 * forceVis).toFixed(3) + ")");
-            ctx.fillStyle = iris; ctx.beginPath(); ctx.ellipse(gx, gy, re, ry, 0, 0, 6.283); ctx.fill();
+            if (donnee > 0.3) {                                   // l'œil inachevé : un anneau de points qui cherche sa forme
+              ctx.fillStyle = "rgba(" + ARGENT + "," + (0.9 * ouverture * forceVis).toFixed(3) + ")";
+              for (var di = 0; di < 14; di++) {
+                var dang = di / 14 * 6.283 + temps * 0.6, drr = re * (0.85 + 0.35 * hachis(di + Math.floor(temps * 2)) * donnee);
+                ctx.fillRect(gx + Math.cos(dang) * drr - 0.8, gy + Math.sin(dang) * drr * Math.min(1, ouverture * 1.2) - 0.8, 1.6, 1.6);
+              }
+            } else {
+              var iris = ctx.createRadialGradient(gx, gy, 0, gx, gy, re);
+              iris.addColorStop(0, "rgba(" + ETOILE + "," + (0.95 * forceVis).toFixed(3) + ")");
+              iris.addColorStop(0.7, "rgba(" + ARGENT + "," + (0.85 * forceVis).toFixed(3) + ")");
+              iris.addColorStop(1, "rgba(" + ARGENT + "," + (0.3 * forceVis).toFixed(3) + ")");
+              ctx.fillStyle = iris; ctx.beginPath(); ctx.ellipse(gx, gy, re, ry, 0, 0, 6.283); ctx.fill();
+            }
             ctx.globalCompositeOperation = "source-over";
             ctx.fillStyle = "rgba(" + NUIT + "," + (0.6 * forceVis).toFixed(3) + ")";
             ctx.beginPath(); ctx.ellipse(gx, gy, re * E.pupille, ry * E.pupille, 0, 0, 6.283); ctx.fill();
             ctx.globalCompositeOperation = "lighter";
           }
+        }
+      }
+
+      // Les gouttes : la sortie de l'eau.
+      if (gouttes.length) {
+        ctx.lineWidth = 1;
+        for (i = 0; i < gouttes.length; i++) {
+          var gt = gouttes[i], gq = projeter(gt.x, gt.y, gt.z, cx, ty, unite), gl = 3 + 6 * Math.min(1, -gt.vy);
+          ctx.strokeStyle = "rgba(" + PALE + "," + (0.7 * (1 - gt.age / gt.vie) * vis).toFixed(3) + ")";
+          ctx.beginPath(); ctx.moveTo(gq.x, gq.y - gl); ctx.lineTo(gq.x, gq.y); ctx.stroke();
         }
       }
 
@@ -1768,6 +2025,7 @@ body {
 
     return {
       toucher: toucher,
+      suivre: function (x, y) { var p = relatif(x, y); if (!p) return; suivi = { x: Math.max(-1, Math.min(1, p.x / 2.5)), y: Math.max(-1, Math.min(1, p.y / 2.5)) }; suiviT = performance.now(); },
       caresser: caresser,
       regarder: regarder,
       dedans: dedans,
@@ -1849,6 +2107,9 @@ body {
     if (Scene.toucher(d.x0, d.y0) === "saturation") reagirToucher("saturation");
   }
   scene.addEventListener("pointerup", lacher);
+  // L'épilogue : elle suit des yeux le curseur, ou le dernier endroit touché, partout dans la page.
+  document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
+  document.addEventListener("pointerdown", function (ev) { Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
   scene.addEventListener("pointercancel", lacher);
 
   /* ---- Ouverture ------------------------------------------------------ */
