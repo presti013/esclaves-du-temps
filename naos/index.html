@@ -200,6 +200,12 @@ body {
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   background: var(--nuit);
 }
+.saisie { flex-direction: column; align-items: stretch; }
+.pistes { display: flex; gap: 8px; overflow-x: auto; max-width: 34rem; width: 100%; margin-inline: auto; scrollbar-width: none; }
+.pistes:empty { display: none; }
+.saisie .pistes button { flex: 0 0 auto; font-family: var(--machine); font-size: 0.74rem; letter-spacing: 0.02em; color: var(--or-sourd);
+  background: transparent; border: 1px solid var(--filet); border-radius: 999px; padding: 8px 12px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+.saisie .pistes button:hover { color: var(--or-pale); border-color: var(--or-sourd); }
 .saisie-interieur { display: flex; gap: 10px; align-items: center; max-width: 34rem; width: 100%; margin-inline: auto; }
 .saisie input {
   flex: 1 1 auto; min-width: 0;
@@ -361,6 +367,7 @@ body {
 <main class="fil" id="fil" role="log" aria-live="polite" aria-label="Conversation avec NAOS-9"></main>
 
 <form class="saisie" id="saisie" autocomplete="off">
+  <div class="pistes" id="pistes" aria-label="Pistes"></div>
   <div class="saisie-interieur">
     <label class="visuellement-cache" for="message">Ton message</label>
     <input id="message" name="message" type="text" inputmode="text" enterkeyhint="send" maxlength="240" placeholder="Parle." />
@@ -781,6 +788,18 @@ body {
   }
 
   /* Après chaque réponse : déverrouiller, puis traiter le message qui lui a coupé la parole, s'il y en a un. */
+  /* ---- Pistes sous la saisie : toucher une piste l'envoie comme si le lecteur l'avait écrite. ---- */
+  var pistesBoite = document.getElementById("pistes");
+  function montrerPistes() {
+    pistesBoite.textContent = "";
+    if (paliers && paliers.mode !== "repos") return;
+    moteur.pistes(3).forEach(function (t) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = t;
+      b.addEventListener("click", function () { champ.value = t; formulaire.requestSubmit ? formulaire.requestSubmit() : formulaire.dispatchEvent(new Event("submit", { cancelable: true })); });
+      pistesBoite.appendChild(b);
+    });
+  }
   function finParole(erreur) {
     if (erreur && erreur.stack && window.console) console.error(erreur);   // une panne ne doit jamais passer inaperçue
     verrouiller(false);
@@ -790,6 +809,7 @@ body {
       lancer(x.texte, x.meta);
       return;
     }
+    montrerPistes();
     armerRelance();
   }
   function lancer(texte, meta) {

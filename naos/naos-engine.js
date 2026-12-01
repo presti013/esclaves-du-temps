@@ -300,6 +300,7 @@
       this.fils = plus.fils || [];
       this.liens = plus.liens || {};
       this.lexique = plus.lexique || {};
+      this.pistesData = plus.pistes || null;
     }
     Object.keys(data.themes).forEach(function (id) {
       var t = data.themes[id];
@@ -1226,6 +1227,31 @@
   Engine.prototype.annulerQuestion = function () {
     var fil = this.fil();
     fil.question = null; fil.questionTexte = null;
+  };
+
+  /* ---- Pistes sous la saisie (lecteur débutant) : trois suggestions, thèmes ouverts seulement,
+     d'abord ceux qui n'ont pas encore été abordés. Rien quand elle attend une réponse. ---- */
+  Engine.prototype.pistes = function (n) {
+    n = n || 3;
+    var P = this.pistesData, e = this.etat, fil = this.fil(), self = this;
+    if (!P || fil.question) return [];
+    if (!e.tours && P.debut) return P.debut.slice(0, n);
+    var hasard = function (liste) { return liste[Math.floor(self.rng() * liste.length)]; };
+    var out = [];
+    if (fil.theme && P.suite && this.estDisponible(fil.theme) && this.rng() < 0.5) out.push(hasard(P.suite));
+    var themes = Object.keys(P).filter(function (k) {
+      return k !== "debut" && k !== "suite" && self.data.themes[k] && !self.data.themes[k].scelle && !self.data.themes[k].sensible;
+    });
+    var neufs = themes.filter(function (k) { return !e.comptes[k]; });
+    var reserve = neufs.length >= n ? neufs : themes;
+    var pris = {};
+    while (out.length < n && Object.keys(pris).length < reserve.length) {
+      var k = hasard(reserve);
+      if (pris[k] || k === fil.theme) { pris[k] = true; continue; }
+      pris[k] = true;
+      out.push(hasard(P[k]));
+    }
+    return out;
   };
 
   /* ---- Le carnet : ce qu'elle garde du lecteur, lisible et effaçable ---- */
