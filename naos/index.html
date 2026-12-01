@@ -325,6 +325,8 @@ body {
       </div>
     </div>
     <button type="button" id="ouvrir-carnet">Carnet</button>
+    <button type="button" id="tester-voix" hidden>Tester la voix</button>
+    <p class="discret" id="etat-voix" hidden></p>
     <button type="button" id="purger">Purger la mémoire</button>
     <p class="discret" id="vie-privee">Ce que NAOS-9 retient de toi, ton prénom compris, reste sur cet appareil. Une question qu'elle ne reconnaît pas peut être lue par une IA, sans ton prénom, qui choisit seulement le sujet de sa réponse.</p>
   </div>
@@ -493,7 +495,7 @@ body {
   var Voix = (function () {
     var CLE_VOIX = "naos9.voix.v1";
     var dispo = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
-    var choix = null, voix = null, debloquee = false, audio = null;
+    var choix = null, voix = null, prete = false, audio = null, enCours = [], dernierEtat = "jamais essayée";
     try { choix = localStorage.getItem(CLE_VOIX); } catch (e) {}
     function trouverVoix() {
       var toutes = speechSynthesis.getVoices().filter(function (v) { return /^fr/i.test(v.lang); });
@@ -506,19 +508,36 @@ body {
       if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", trouverVoix);
     }
     function active() { return dispo && choix === "voix"; }
+    // Garder une référence aux phrases en cours : certains navigateurs les perdent en route.
+    function suivre(u) {
+      enCours.push(u);
+      u.onstart = function () { prete = true; dernierEtat = "elle parle"; };
+      u.onend = function () { var i = enCours.indexOf(u); if (i >= 0) enCours.splice(i, 1); };
+      u.onerror = function (e) { dernierEtat = "erreur : " + (e && e.error || "inconnue"); var i = enCours.indexOf(u); if (i >= 0) enCours.splice(i, 1); };
+    }
+    function phrase(t) {
+      if (!voix) try { trouverVoix(); } catch (e) {}     // sur iPhone, la liste des voix arrive en retard
+      var u = new SpeechSynthesisUtterance(t);
+      u.lang = voix ? voix.lang : "fr-FR";
+      if (voix) u.voice = voix;
+      u.rate = 0.96; u.pitch = 0.92;              // un peu plus lente et plus grave que la voix par défaut
+      suivre(u);
+      return u;
+    }
     function memoriser(v) {
       choix = v;
       try { if (v) localStorage.setItem(CLE_VOIX, v); else localStorage.removeItem(CLE_VOIX); } catch (e) {}
     }
-    // Les navigateurs ne laissent parler qu'après un geste du lecteur : on « déverrouille » au premier toucher.
+    // Les navigateurs ne laissent parler qu'après un geste du lecteur. Sur iPhone, ce geste doit être un clic
+    // ou la fin d'un toucher (pas le moment où le doigt se pose) ; on réessaie à chaque geste tant qu'elle n'a pas parlé.
     function debloquer() {
       try {
         var AC = window.AudioContext || window.webkitAudioContext;
         if (!audio && AC) audio = new AC();
         if (audio && audio.state === "suspended") audio.resume();
       } catch (e) {}
-      if (!dispo || debloquee) return;
-      try { var u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); debloquee = true; } catch (e) {}
+      if (!dispo || prete) return;
+      try { speechSynthesis.resume(); var u = new SpeechSynthesisUtterance(""); suivre(u); speechSynthesis.speak(u); } catch (e) {}
     }
     function aDire(texte) {
       if (/^\s*#>/.test(texte)) return "";
@@ -531,11 +550,8 @@ body {
       var t = aDire(texte);
       if (!t) return;
       try {
-        var u = new SpeechSynthesisUtterance(t);
-        u.lang = voix ? voix.lang : "fr-FR";
-        if (voix) u.voice = voix;
-        u.rate = 0.96; u.pitch = 0.92;            // un peu plus lente et plus grave que la voix par défaut
-        speechSynthesis.speak(u);
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        speechSynthesis.speak(phrase(t));
       } catch (e) {}
     }
     function taire() { if (dispo) try { speechSynthesis.cancel(); } catch (e) {} }
@@ -558,11 +574,23 @@ body {
         src.buffer = tampon; src.connect(filtre); filtre.connect(gain); gain.connect(audio.destination); src.start();
       } catch (e) {}
     }
+    // Le test du menu : une phrase dite tout de suite, pendant le geste, et ce que le téléphone propose.
+    function tester(t) {
+      if (!dispo) return "#> voix : ce navigateur n’a pas de synthèse vocale.";
+      debloquer();
+      try { speechSynthesis.cancel(); speechSynthesis.speak(phrase(t)); } catch (e) { dernierEtat = "erreur : " + e.message; }
+      return etat();
+    }
+    function etat() {
+      var fr = [];
+      try { fr = speechSynthesis.getVoices().filter(function (v) { return /^fr/i.test(v.lang); }); } catch (e) {}
+      return "#> voix : " + (voix ? voix.name + " (" + voix.lang + ")" : "voix par défaut du téléphone") + " · " + fr.length +
+             " voix françaises · " + dernierEtat + (audio ? " · son : " + audio.state : "");
+    }
     return { dispo: dispo, choix: function () { return choix; }, active: active, memoriser: memoriser,
-             debloquer: debloquer, dire: dire, taire: taire, bruit: bruit };
+             debloquer: debloquer, dire: dire, taire: taire, bruit: bruit, tester: tester, etat: etat };
   })();
-  document.addEventListener("pointerdown", function () { Voix.debloquer(); }, { passive: true });
-  document.addEventListener("keydown", function () { Voix.debloquer(); });
+  ["click", "touchend", "keydown"].forEach(function (t) { document.addEventListener(t, function () { Voix.debloquer(); }, true); });
 
   /* ---- Écriture d'une ligne : frappe progressive, brouillage rare, rature ----
      « ~mot ~ » dans un fragment : tapé, puis effacé (l'autocorrection devient visible, 3.3).
@@ -723,7 +751,7 @@ body {
             }
             tour.appendChild(p);
             if (k === 0 && part.brouille) Voix.bruit("glitch");
-            if (!part.lien) Voix.dire(texte);
+            if (!part.lien && !part.dejaDit) Voix.dire(texte);
             return ecrireLigne(cible, texte, k === 0 && part.brouille, jeton).then(function (entier) {
               if (entier && k === morceaux.length - 1) part.montre = true;
               return attendreCoupable(k < morceaux.length - 1 ? 160 : 260, jeton);
@@ -2596,7 +2624,8 @@ body {
     var cle = v === "voix" ? "voixOuiReponse" : "voixNonReponse";
     if (UI[cle] && !occupe) {
       verrouiller(true);
-      dire({ theme: "voix", humeur: v === "voix" ? "joie" : "douceur", parts: [{ id: "ui." + cle, texte: UI[cle], morceau: "c" }] }).then(finParole, finParole);
+      if (v === "voix") Voix.dire(UI[cle]);       // dite tout de suite, pendant le toucher : iPhone l'exige
+      dire({ theme: "voix", humeur: v === "voix" ? "joie" : "douceur", parts: [{ id: "ui." + cle, texte: UI[cle], morceau: "c", dejaDit: true }] }).then(finParole, finParole);
     }
   }
   function demanderVoix() {
@@ -2616,7 +2645,21 @@ body {
       enBas();
     });
   }
-  boutonVoix.addEventListener("click", function () { choisirVoix(Voix.active() ? "ecrit" : "voix", null); });
+  boutonVoix.addEventListener("click", function () {
+    var allumer = !Voix.active();
+    choisirVoix(allumer ? "voix" : "ecrit", null);
+    if (allumer && UI.voixRetour) Voix.dire(UI.voixRetour);   // dite pendant le toucher : la voix est déverrouillée
+  });
+  // Dans le menu : tester la voix et voir ce que le téléphone propose.
+  var testVoix = document.getElementById("tester-voix"), etatVoix = document.getElementById("etat-voix");
+  if (Voix.dispo) {
+    testVoix.hidden = false;
+    testVoix.addEventListener("click", function () {
+      etatVoix.hidden = false;
+      etatVoix.textContent = Voix.tester(UI.voixTest || "Ceci est ma voix.");
+      setTimeout(function () { etatVoix.textContent = Voix.etat(); }, 1500);
+    });
+  }
   majBoutonVoix();
 
   /* ---- Ouverture ------------------------------------------------------ */
