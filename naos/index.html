@@ -1349,6 +1349,19 @@ body {
       }
       ctx.stroke();
     }
+    /* ---- La règle d'affichage de la tête : un cycle de 60 secondes, pour tout le monde.
+       Sphère liquide (0-14 s), sortie de l'eau (14-28 s), yeux ouverts (28-46 s), elle te regarde (46-55 s),
+       puis elle se referme et retourne au liquide. Le ciel et les anneaux suivent toujours la lecture.
+       Réduire les animations : pas de cycle, la tête suit les paliers comme avant. ---- */
+    var CYCLE_MS = 60000, debutCycle = performance.now();
+    var q0 = /[?&]cycle=(\d+)/.exec(location.search);              // pour les essais : un cycle accéléré
+    if (q0) CYCLE_MS = Math.max(4, +q0[1]) * 1000;
+    function stade(maintenant) {
+      if (CALME) return { visage: niveau >= P_VISAGE, yeux: niveau >= P_YEUX, epi: niveau >= P_EPILOGUE };
+      var t = ((maintenant - debutCycle) % CYCLE_MS) / CYCLE_MS * 60;
+      return { visage: t >= 14 && t < 56, yeux: t >= 28 && t < 55, epi: t >= 46 && t < 55 };
+    }
+    var st = { visage: false, yeux: false, epi: false };
     function nbAnneaux() { return 3 + (niveau >= P_INTERLUDE ? 1 : 0) + (niveau >= P_EPILOGUE ? 1 : 0); }
     function nomVoulu(maintenant) { return (cible || maintenant < finExpr) ? expr : (ecoute ? "ecoute" : "repos"); }
 
@@ -1371,23 +1384,24 @@ body {
       var n = nbAnneaux();
       for (k = 0; k < 5; k++) anneaux[k] = fige ? (k < n ? 1 : 0) : vers(anneaux[k], k < n ? 1 : 0, 0.8, dt);
       etoiles.forEach(function (s, i) { var v = i <= niveau ? 1 : 0; s.a = fige ? v : vers(s.a, v, 0.8, dt); });
-      var vVisage = niveau >= P_VISAGE ? 1 : 0;
+      st = stade(maintenant);
+      var vVisage = st.visage ? 1 : 0;
       visage = fige ? vVisage : vers(visage, vVisage, 0.55, dt);
       // le souffle retenu : les yeux ne s'ouvrent qu'une fois le visage sec, après un temps d'arrêt
       reveil = fige ? 0 : reveil * Math.exp(-dt * 2);
       if (visage > 0.95 && reveil < 0.1) { if (!secheT) secheT = maintenant; } else secheT = 0;
-      var vYeux = niveau >= P_YEUX && secheT && maintenant - secheT > 700 ? 1 : 0;
-      yeux = fige ? (niveau >= P_YEUX ? 1 : 0) : vers(yeux, vYeux, 0.6, dt);
+      var vYeux = st.yeux && secheT && maintenant - secheT > 700 ? 1 : 0;
+      yeux = fige ? (st.yeux ? 1 : 0) : vers(yeux, vYeux, 0.6, dt);
       // l'épilogue : les yeux te trouvent d'abord, la tête suit
-      var vEpi = niveau >= P_EPILOGUE && yeux > 0.6 ? 1 : 0;
-      epiVif = fige ? (niveau >= P_EPILOGUE ? 1 : 0) : vers(epiVif, vEpi, 1.4, dt);
+      var vEpi = st.epi && yeux > 0.6 ? 1 : 0;
+      epiVif = fige ? (st.epi ? 1 : 0) : vers(epiVif, vEpi, 1.4, dt);
       epiLent = fige ? epiVif : vers(epiLent, vEpi * lisse(0.4, 0.9, epiVif), 0.5, dt);
       eclat *= Math.exp(-dt * 2.5);
       var vRouge = maintenant < finPanne ? 1 : 0;
       rouge = fige ? vRouge : vers(rouge, vRouge, vRouge ? 4 : 0.9, dt);
       elan *= Math.exp(-dt * 1.4); frisson *= Math.exp(-dt * 3); secousse *= Math.exp(-dt * (maintenant < finPanne ? 0.5 : 2.5));
       panne = fige ? vRouge : vers(panne, vRouge, vRouge ? 12 : 3, dt);
-      var cibleR = vise || (niveau >= P_EPILOGUE && suivi && maintenant - suiviT < 7000 ? { x: suivi.x * 0.7, y: suivi.y * 0.5 } : null);
+      var cibleR = vise || (st.epi && suivi && maintenant - suiviT < 7000 ? { x: suivi.x * 0.7, y: suivi.y * 0.5 } : null);
       regX = fige ? (cibleR ? cibleR.x : 0) : vers(regX, cibleR ? cibleR.x : 0, vise ? 5 : 2, dt);
       regY = fige ? (cibleR ? cibleR.y : 0) : vers(regY, cibleR ? cibleR.y : 0, vise ? 5 : 2, dt);
       // elle cligne des yeux, toutes les trois à sept secondes
@@ -2041,7 +2055,8 @@ body {
       lecture: function (n, immediat) {
         niveau = typeof n === "number" ? n : -1;
         if (immediat) {                        // à l'ouverture : elle est déjà là, et se réveille (un bref ruissellement)
-          visage = niveau >= P_VISAGE ? 1 : 0;
+          debutCycle = performance.now();     // chaque ouverture commence par la sphère
+          visage = stade(debutCycle).visage ? 1 : 0;
           reveil = visage && !CALME ? 1 : 0;
           yeux = 0; epiVif = 0; epiLent = 0; secheT = 0;
           etoiles.forEach(function (s, i) { s.a = i <= niveau ? 1 : 0; });
