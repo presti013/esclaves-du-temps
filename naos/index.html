@@ -54,6 +54,7 @@ body {
 .scene {
   position: relative;
   flex: 0 0 36%;
+  transition: flex-basis 1.4s ease;
   min-height: 92px;
   touch-action: manipulation;              /* toucher vite ne zoome pas */
   -webkit-tap-highlight-color: transparent;
@@ -236,11 +237,14 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .scene { transition: none; }
   .attente i { animation: none; opacity: 0.7; }
   .tour { animation: none; }
 }
+/* quand elle a un visage, la scène prend plus de place */
+.scene.grande { flex-basis: 54%; }
 @media (max-height: 520px) {
-  .scene { flex-basis: 92px; }
+  .scene, .scene.grande { flex-basis: 92px; }
 }
 /* ---- Installation : feuille « Installer sur mon smartphone » ----------------------- */
 .installer {
@@ -382,6 +386,7 @@ body {
 <script src="naos-plus.js"></script>
 <script src="naos-engine.js"></script>
 <script src="naos-paliers.js"></script>
+<script src="naos-tete.js"></script>
 <script>
 /* NAOS-9 — interface. Le texte vient de naos-data.js, la logique de naos-engine.js. */
 (function () {
@@ -1130,9 +1135,80 @@ body {
       z -= 0.035 * g2(ax - 0.3, y + 0.24, 0.01, 0.012);                        // le creux sous la pommette
       return z;
     }
-    function devant(x, y) {                        // profondeur de la surface, de face
+    function devantA(x, y) {                       // profondeur de la surface, de face (tête calculée, en secours)
       var w = largeur(y), d = profondeur(y), q = 1 - (x * x) / (w * w) - y * y;
       return d * Math.sqrt(Math.max(0, q)) + reliefs(x, y);
+    }
+
+    /* ---- La tête réaliste : un maillage MakeHuman (CC0), décodé puis échantillonné en points ---- */
+    var GL_OK = (function () { try { var c = document.createElement("canvas"); return !!(c.getContext("webgl") || c.getContext("experimental-webgl")); } catch (e) { return false; } })();
+    var MAILLAGE = (function () {
+      var T = window.NAOS_TETE;
+      if (!T || !window.atob || !GL_OK) return null;
+      try {
+        var tampon = function (b64) { var b = atob(b64), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+        var q = new Int16Array(tampon(T.v)), F = new Uint16Array(tampon(T.f)), k = T.echelle / 32767, n = q.length / 3, i;
+        var P = new Float32Array(q.length);
+        for (i = 0; i < q.length; i++) P[i] = q[i] * k;
+        var N = new Float32Array(q.length), kap = new Float32Array(n), nb = new Float32Array(n);
+        var aires = new Float32Array(F.length / 3);
+        for (i = 0; i < F.length; i += 3) {
+          var a = F[i] * 3, b = F[i + 1] * 3, c = F[i + 2] * 3;
+          var ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+          var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          aires[i / 3] = Math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
+          [a, b, c].forEach(function (v) { N[v] += nx; N[v + 1] += ny; N[v + 2] += nz; });
+        }
+        for (i = 0; i < n; i++) {
+          var j = i * 3, l = Math.sqrt(N[j] * N[j] + N[j + 1] * N[j + 1] + N[j + 2] * N[j + 2]) || 1;
+          N[j] /= l; N[j + 1] /= l; N[j + 2] /= l;
+        }
+        // la courbure : comment la normale tourne le long de chaque arête (bosse > 0, creux < 0)
+        var arete = function (a, b) {
+          var dx = P[a] - P[b], dy = P[a + 1] - P[b + 1], dz = P[a + 2] - P[b + 2], d2 = dx * dx + dy * dy + dz * dz || 1e-6;
+          var k = ((N[a] - N[b]) * dx + (N[a + 1] - N[b + 1]) * dy + (N[a + 2] - N[b + 2]) * dz) / d2;
+          kap[a / 3] += k; nb[a / 3]++; kap[b / 3] += k; nb[b / 3]++;
+        };
+        for (i = 0; i < F.length; i += 3) { arete(F[i] * 3, F[i + 1] * 3); arete(F[i + 1] * 3, F[i + 2] * 3); arete(F[i + 2] * 3, F[i] * 3); }
+        var C = new Float32Array(n);
+        for (i = 0; i < n; i++) C[i] = nb[i] ? kap[i] / nb[i] : 0;
+        return { P: P, N: N, F: F, C: C, aires: aires, yeux: T.yeux };
+      } catch (e) { return null; }
+    })();
+    // La profondeur du devant de la tête, sur une grille : pour poser les yeux et les fils d'or.
+    var GRILLE = null;
+    if (MAILLAGE) (function () {
+      var GN = 96, x0 = -1.3, y0 = -1.35, pas = 2.6 / GN, z = new Float32Array(GN * GN), larg = new Float32Array(GN), i, P = MAILLAGE.P, N = MAILLAGE.N;
+      for (i = 0; i < z.length; i++) z[i] = -9;
+      for (i = 0; i < P.length; i += 3) {
+        var ix = Math.floor((P[i] - x0) / pas), iy = Math.floor((P[i + 1] - y0) / pas);
+        if (ix < 0 || iy < 0 || ix >= GN || iy >= GN) continue;
+        if (N[i + 2] > 0 && P[i + 2] > z[iy * GN + ix]) z[iy * GN + ix] = P[i + 2];
+        if (Math.abs(P[i]) > larg[iy]) larg[iy] = Math.abs(P[i]);
+      }
+      for (var passe = 0; passe < 4; passe++) {       // boucher les trous entre les sommets
+        var z2 = z.slice();
+        for (var y = 1; y < GN - 1; y++) for (var x = 1; x < GN - 1; x++) {
+          var k0 = y * GN + x;
+          if (z[k0] > -9) continue;
+          var mx = -9; [k0 - 1, k0 + 1, k0 - GN, k0 + GN].forEach(function (k) { if (z[k] > mx) mx = z[k]; });
+          z2[k0] = mx;
+        }
+        z = z2;
+      }
+      GRILLE = { GN: GN, x0: x0, y0: y0, pas: pas, z: z, larg: larg };
+    })();
+    function devant(x, y) {
+      if (!GRILLE) return devantA(x, y);
+      var g = GRILLE, ix = Math.floor((x - g.x0) / g.pas), iy = Math.floor((y - g.y0) / g.pas);
+      if (ix < 0 || iy < 0 || ix >= g.GN || iy >= g.GN) return 0;
+      var v = g.z[iy * g.GN + ix];
+      return v > -9 ? v : 0;
+    }
+    function demiLargeur(y) {
+      if (!GRILLE) return largeur(y) * Math.sqrt(Math.max(0, 1 - (y / 0.95) * (y / 0.95)));
+      var iy = Math.floor((y - GRILLE.y0) / GRILLE.pas);
+      return iy >= 0 && iy < GRILLE.GN ? GRILLE.larg[iy] : 0;
     }
 
     var tete = [], NB = 0;
@@ -1159,6 +1235,48 @@ body {
         var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
         tete.push({ x: x, y: y, z: z, nx: nx / l, ny: ny / l, nz: nz / l, a: a, ombre: ombre || 0, trait: trait || 0, genre: genre || 0 });
       }
+      // Le maillage : des points tirés sur ses triangles (plus serrés sur le visage), avec leur normale et leur courbure.
+      function echantillonner() {
+        var M = MAILLAGE, P = M.P, N = M.N, F = M.F, C = M.C, nT = F.length / 3, i;
+        var cumul = new Float64Array(nT), tot = 0;
+        for (i = 0; i < nT; i++) {
+          var a = F[i * 3] * 3, b = F[i * 3 + 1] * 3, c0 = F[i * 3 + 2] * 3;
+          var gy = (P[a + 1] + P[b + 1] + P[c0 + 1]) / 3, gz = (P[a + 2] + P[b + 2] + P[c0 + 2]) / 3;
+          tot += M.aires[i] * (gz > 0.1 && gy > -1 ? 3 : 1) * (gy < -1.1 ? 0.35 : 1);
+          cumul[i] = tot;
+        }
+        function triangle() {                          // un triangle au hasard, selon son poids
+          var x = r() * tot, lo = 0, hi = nT - 1;
+          while (lo < hi) { var mi = (lo + hi) >> 1; if (cumul[mi] < x) lo = mi + 1; else hi = mi; }
+          return lo;
+        }
+        function point(t, sortie) {
+          var a = F[t * 3], b = F[t * 3 + 1], c1 = F[t * 3 + 2], r1 = Math.sqrt(r()), r2 = r();
+          var wa = 1 - r1, wb = r1 * (1 - r2), wc = r1 * r2, o = sortie;
+          o.x = wa * P[a * 3] + wb * P[b * 3] + wc * P[c1 * 3]; o.y = wa * P[a * 3 + 1] + wb * P[b * 3 + 1] + wc * P[c1 * 3 + 1]; o.z = wa * P[a * 3 + 2] + wb * P[b * 3 + 2] + wc * P[c1 * 3 + 2];
+          o.nx = wa * N[a * 3] + wb * N[b * 3] + wc * N[c1 * 3]; o.ny = wa * N[a * 3 + 1] + wb * N[b * 3 + 1] + wc * N[c1 * 3 + 1]; o.nz = wa * N[a * 3 + 2] + wb * N[b * 3 + 2] + wc * N[c1 * 3 + 2];
+          o.c = wa * C[a] + wb * C[b] + wc * C[c1];
+          return o;
+        }
+        var nb = LEGER ? 32000 : 60000, o = {};
+        for (i = 0; i < nb; i++) {
+          point(triangle(), o);
+          var cou = o.y < -1.0, trait = lisse(7, 22, o.c) * (cou ? 0.2 : 1);
+          var ombre = o.c < -3 ? 0.5 * lisse(3, 14, -o.c) : 0;
+          pousser(o.x, o.y, o.z, o.nx, o.ny, o.nz, 1, ombre, trait, cou ? 3 : 0);
+        }
+        // la chevelure : un nuage posé sur le crâne, la nuque et les oreilles ; le visage reste découvert
+        var nC = LEGER ? 2500 : 4500, essais = 0;
+        for (i = 0; i < nC && essais < nC * 40; essais++) {
+          point(triangle(), o);
+          var front = o.z > 0.15 && o.y < 0.6 - 0.22 * lisse(0.1, 0.5, Math.abs(o.x));
+          var cote = o.z > -0.15 && o.y < -0.3;
+          if (front || cote || o.y < -0.95 || (o.z > -0.1 && o.y < 0.0 && Math.abs(o.x) < 0.5)) continue;
+          var ext = 0.03 + 0.22 * r() * r();
+          pousser(o.x + o.nx * ext, o.y + o.ny * ext + 0.02, o.z + o.nz * ext, o.nx, o.ny, o.nz, 0.5 + 0.5 * r(), 0, 0, 2);
+          i++;
+        }
+      }
       function poser(y, rho, w, d, u) {
         y += (r() - 0.5) * 0.04 * rho; u += (r() - 0.5) * 0.04;   // un peu de désordre : la peau, pas des rayures
         var x = rho * w * Math.sin(u), z = rho * d * Math.cos(u);
@@ -1178,6 +1296,7 @@ body {
         ombre = Math.max(-1.2, Math.min(0.9, ombre - rel * 5));
         pousser(x, y, z, nx, ny, nz, 1, ombre, face * lisse(0.3, 1.4, pente) * 0.8, 0);   // les reliefs accrochent la lumière
       }
+      if (MAILLAGE) { echantillonner(); NB = tete.length; return; }
       for (v = 1; v < lignes; v++) {
         var t = v / lignes, y = Math.cos(Math.PI * t) * (t < 0.5 ? 0.93 : 1), rho = Math.pow(Math.sin(Math.PI * t), t < 0.5 ? 0.85 : 0.62);
         var w = largeur(y), d = profondeur(y);
@@ -1227,7 +1346,8 @@ body {
       }
       NB = tete.length;
     })();
-    var YEUX = [-1, 1].map(function (s) { return { x: s * 0.26, y: 0.125, z: devant(s * 0.26, 0.125) + 0.03 }; });
+    var YEUX = MAILLAGE ? MAILLAGE.yeux.map(function (e) { return { x: e[0], y: e[1] + 0.005, z: devant(e[0], e[1]) + 0.012 }; })
+                        : [-1, 1].map(function (s) { return { x: s * 0.26, y: 0.125, z: devant(s * 0.26, 0.125) + 0.03 }; });
 
     // Expressions : ce que chacune vise. Âge : secondes depuis son début.
     function cibles(nom, age) {
@@ -1307,13 +1427,15 @@ body {
           var k = (i - surface) % 5, s = r();
           p.bras = k; p.rs = 0.25 + 0.68 * Math.sqrt(s); p.as = s * 7.5 + k * 1.257; p.ep = (r() - 0.5) * 0.05; p.incl = [-1.15, -0.45, 0.25, 0.85, 1.35][k]; p.tour = k * 1.3;
         }
+        var fy = 1 - 2 * (i + 0.5) / NB, fr0 = Math.sqrt(1 - fy * fy), fa = i * 2.39996;
+        p.fx = fr0 * Math.cos(fa); p.fy = fy; p.fz = fr0 * Math.sin(fa);
         parts.push(p);
       }
       // l'inachevé : l'arrière et le haut de la tête, à droite, s'évaporent en particules
       parts.forEach(function (p) {
         var h = p.h, ev = h.x * 0.75 - h.z * 0.55 + h.y * 0.35;
-        p.cote = h.genre === 2 ? 0.55 + 0.45 * lisse(-0.2, 0.6, ev) : h.genre === 3 ? 0.45 * lisse(0.4, 1.1, Math.abs(h.x)) : h.genre === 1 ? 0 : lisse(0.25, 0.8, ev);
-        p.taille = r() < 0.07 ? 2.1 + 1.3 * r() : 0.6 + 0.6 * r();
+        p.cote = h.genre === 2 ? 0.55 + 0.45 * lisse(-0.2, 0.6, ev) : h.genre === 3 ? 0.25 * lisse(0.7, 1.3, Math.abs(h.x)) : h.genre === 1 ? 0 : lisse(0.25, 0.8, ev);
+        p.taille = r() < 0.025 ? 1.7 + 0.8 * r() : 0.55 + 0.55 * r();
         p.vole = r();
       });
       semerFils(); semerOr();
@@ -1406,7 +1528,7 @@ body {
       if (e === 4) { tour = nouveauTour(); horloge = tour.b[0] + 0.01; }
       else if (e === 0) horloge = tour.b[0] + 0.01;
     }
-    var st = { visage: false, yeux: false, epi: false };
+    var st = { visage: false, yeux: false, epi: false }, surVisage = null;
     function nbAnneaux() { return 3 + (niveau >= P_INTERLUDE ? 1 : 0) + (niveau >= P_EPILOGUE ? 1 : 0); }
     function nomVoulu(maintenant) { return (cible || maintenant < finExpr) ? expr : (ecoute ? "ecoute" : "repos"); }
 
@@ -1430,7 +1552,9 @@ body {
       for (k = 0; k < 5; k++) anneaux[k] = fige ? (k < n ? 1 : 0) : vers(anneaux[k], k < n ? 1 : 0, 0.8, dt);
       etoiles.forEach(function (s, i) { var v = i <= niveau ? 1 : 0; s.a = fige ? v : vers(s.a, v, 0.8, dt); });
       if (!fige) avancerCycle(dt);
+      var avantV = st.visage;
       st = stade(maintenant);
+      if (st.visage !== avantV && surVisage) surVisage(st.visage);
       var vVisage = st.visage ? 1 : 0;
       visage = fige ? vVisage : vers(visage, vVisage, 0.55, dt);
       // le souffle retenu : les yeux ne s'ouvrent qu'une fois le visage sec, après un temps d'arrêt
@@ -1600,6 +1724,125 @@ body {
       d.addColorStop(0.86, "rgba(" + OR + ",0.3)"); d.addColorStop(1, "rgba(" + OR + ",0)");
       g.fillStyle = d; g.fillRect(0, 0, 48, 48);
     }
+    /* ---- WebGL : la carte graphique calcule et dessine les points de la tête réaliste ---- */
+    var GLR = null, glEchec = false;
+    var VS = [
+      "attribute vec3 a_h; attribute vec3 a_n; attribute vec3 a_s; attribute vec4 a_d; attribute vec4 a_m; attribute vec4 a_t;",
+      "uniform mat3 u_R; uniform vec3 u_L; uniform vec2 u_centre; uniform vec2 u_taille;",
+      "uniform float u_rot, u_Rs, u_visage, u_epars, u_inacheve, u_temps, u_mouille, u_lum, u_vis, u_gouttes, u_orbite, u_echelle, u_roulis, u_unite, u_dpr, u_echP, u_gain;",
+      "varying float v_br; varying float v_flou;",
+      "float lisse(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }",
+      "void main() {",
+      "  bool cheveu = a_t.w > 1.5 && a_t.w < 2.5;",
+      "  float m = lisse(0.0, 0.45, u_visage * 1.25 - a_m.x);",
+      "  float cr = cos(u_rot), sr = sin(u_rot);",
+      "  vec3 S = vec3(a_s.x * cr + a_s.z * sr, a_s.y, -a_s.x * sr + a_s.z * cr) * u_Rs + a_d.xyz * 0.8 * u_epars * u_Rs;",
+      "  float bS = (0.22 + 0.45 * clamp(S.z / u_Rs * 0.5 + 0.5, 0.0, 1.0) + 0.45 * pow(1.0 - abs(S.z / u_Rs), 3.0)) * u_gouttes;",
+      "  vec3 h = a_h; float dw = a_m.y * u_inacheve; float fuite = 0.0;",
+      "  if (dw > 0.02) {",
+      "    fuite = fract(a_m.w + u_temps * (0.03 + 0.05 * a_m.w));",
+      "    float dist = dw * fuite * (0.45 + 0.6 * a_m.w); vec3 dir = normalize(h + vec3(0.0001));",
+      "    h += vec3(dir.x * 0.8 + a_d.x * 0.5, dir.y * 0.4 + 0.6, dir.z * 0.8 + a_d.z * 0.5) * dist;",
+      "  }",
+      "  vec3 H = u_R * h; vec3 n = u_R * a_n;",
+      "  float vu = cheveu ? 0.45 + 0.55 * lisse(-0.3, 0.1, n.z) : lisse(-0.12, 0.08, n.z);",
+      "  float sw = 0.012 * u_orbite;",
+      "  H = H * u_echelle + vec3(cos(u_temps * 2.0 + a_d.w), sin(u_temps * 2.0 + a_d.w), 0.0) * sw + vec3(a_d.x, a_d.y > 0.0 ? a_d.y * 0.35 : a_d.y, a_d.z) * 0.9 * u_epars;",
+      "  float dif = max(0.0, dot(n, u_L)); float bord = pow(1.0 - abs(n.z), 4.0);",
+      "  vec3 hv = normalize(u_L + vec3(0.0, 0.0, 1.0)); float sp = pow(max(0.0, dot(n, hv)), 30.0);",
+      "  float dos = max(0.0, dot(n, normalize(vec3(0.75, 0.15, -0.2))));",
+      "  float bH;",
+      "  if (cheveu) bH = (0.7 + 0.6 * dif + 0.5 * bord + 0.4 * dos) * a_t.x;",
+      "  else { bH = (0.1 + 1.0 * pow(dif, 1.3) + 0.9 * bord * (0.5 + 0.7 * dif) + 0.9 * sp + 0.45 * pow(dos, 2.0)) * a_t.x * (1.0 - 0.4 * max(0.0, a_t.y)); bH = 1.2 * bH * bH; }",
+      "  if (a_t.w > 2.5) bH *= 1.3;",
+      "  bH *= 1.0 + 1.3 * u_mouille * pow(max(0.0, sin(a_h.y * 9.0 + u_temps * 2.2 + a_d.w * 0.25)), 10.0);",
+      "  if (dw > 0.02) bH *= (1.0 - fuite * fuite) * (1.0 + 0.5 * dw);",
+      "  vec3 X = mix(S, H, m);",
+      "  float br = mix(bS, bH, m) * (m > 0.0 ? 1.0 - m + m * vu : 1.0);",
+      "  float scint = (cheveu || m < 1.0) ? 0.75 + 0.25 * sin(u_temps * 1.7 + a_d.w) : 0.92 + 0.08 * sin(u_temps * 1.7 + a_d.w);",
+      "  br *= (0.75 + 0.5 * u_lum) * u_vis * scint;",
+      "  if (br < 0.03) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; v_br = 0.0; v_flou = 0.0; return; }",
+      "  float k = 4.0 / (4.0 - clamp(X.z, -2.0, 2.5));",
+      "  vec2 q = vec2(X.x, -X.y) * u_unite * k; float cR = cos(u_roulis), sR = sin(u_roulis);",
+      "  q = vec2(q.x * cR - q.y * sR, q.x * sR + q.y * cR);",
+      "  vec2 px = u_centre + q;",
+      "  gl_Position = vec4(px.x / u_taille.x * 2.0 - 1.0, 1.0 - px.y / u_taille.y * 2.0, 0.0, 1.0);",
+      "  float flou = m > 0.0 ? dw * fuite * 2.4 + (cheveu ? 0.7 * a_m.w * a_m.w : 0.0) : 0.0;",
+      "  v_flou = flou; v_br = br * u_gain / (1.0 + 2.2 * flou);",
+      "  gl_PointSize = max(2.0, a_m.z * k * u_echP * u_dpr * (flou > 0.45 ? 1.4 + flou * 1.8 : 3.0));",
+      "}"].join("\n");
+    var FS = [
+      "precision mediump float;",
+      "varying float v_br; varying float v_flou; uniform vec3 u_ambre; uniform vec3 u_or; uniform vec3 u_pale;",
+      "void main() {",
+      "  vec2 d = gl_PointCoord * 2.0 - 1.0; float r = dot(d, d);",
+      "  if (r > 1.0) discard;",
+      "  float a = v_flou > 0.45 ? (0.4 + 0.3 * smoothstep(0.5, 0.9, r)) * (1.0 - smoothstep(0.85, 1.0, r)) : exp(-r * 6.0);",
+      "  float f = clamp(v_br * 0.75, 0.0, 1.0);",
+      "  vec3 col = f < 0.7 ? mix(u_ambre, u_or, f / 0.7) : mix(u_or, u_pale, (f - 0.7) / 0.3 * 0.45);",
+      "  gl_FragColor = vec4(col, a * min(1.0, v_br) * 0.62);",
+      "}"].join("\n");
+    function preparerGL() {
+      try {
+        var c = document.createElement("canvas"), opts = { alpha: true, premultipliedAlpha: false, antialias: false, depth: false, preserveDrawingBuffer: true };
+        var gl = c.getContext("webgl", opts) || c.getContext("experimental-webgl", opts);
+        if (!gl) return null;
+        var compiler = function (type, src) {
+          var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+          if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+          return sh;
+        };
+        var prog = gl.createProgram();
+        gl.attachShader(prog, compiler(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compiler(gl.FRAGMENT_SHADER, FS));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+        var n = parts.length, PAS = 22, buf = new Float32Array(n * PAS);
+        for (var i = 0; i < n; i++) {
+          var p = parts[i], h = p.h, o = i * PAS;
+          buf[o] = h.x; buf[o + 1] = h.y; buf[o + 2] = h.z; buf[o + 3] = h.nx; buf[o + 4] = h.ny; buf[o + 5] = h.nz;
+          buf[o + 6] = p.fx; buf[o + 7] = p.fy; buf[o + 8] = p.fz;
+          buf[o + 9] = p.dx; buf[o + 10] = p.dy; buf[o + 11] = p.dz; buf[o + 12] = p.ph;
+          buf[o + 13] = p.retard; buf[o + 14] = p.cote; buf[o + 15] = p.taille; buf[o + 16] = p.vole;
+          buf[o + 17] = h.a; buf[o + 18] = h.ombre; buf[o + 19] = h.trait; buf[o + 20] = h.genre;
+        }
+        gl.useProgram(prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, buf, gl.STATIC_DRAW);
+        [["a_h", 3, 0], ["a_n", 3, 3], ["a_s", 3, 6], ["a_d", 4, 9], ["a_m", 4, 13], ["a_t", 4, 17]].forEach(function (a) {
+          var l = gl.getAttribLocation(prog, a[0]);
+          if (l < 0) return;
+          gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, a[1], gl.FLOAT, false, PAS * 4, a[2] * 4);
+        });
+        var loc = {};
+        ["u_R", "u_L", "u_centre", "u_taille", "u_rot", "u_Rs", "u_visage", "u_epars", "u_inacheve", "u_temps", "u_mouille", "u_lum", "u_vis", "u_gouttes", "u_orbite",
+         "u_echelle", "u_roulis", "u_unite", "u_dpr", "u_echP", "u_gain", "u_ambre", "u_or", "u_pale"].forEach(function (u) { loc[u] = gl.getUniformLocation(prog, u); });
+        c.addEventListener("webglcontextlost", function (e) { e.preventDefault(); glEchec = true; GLR = null; }, false);
+        return { c: c, gl: gl, n: n, loc: loc };
+      } catch (e) { if (window.console) console.error(e); glEchec = true; return null; }
+    }
+    function dessinerGL(u) {
+      var G = GLR, gl = G.gl, l = G.loc;
+      if (G.c.width !== toile.width || G.c.height !== toile.height) { G.c.width = toile.width; G.c.height = toile.height; }
+      gl.viewport(0, 0, G.c.width, G.c.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.uniformMatrix3fv(l.u_R, false, [u.ca, u.sa * u.sb, -u.sa * u.cb, 0, u.cb, u.sb, u.sa, -u.ca * u.sb, u.ca * u.cb]);
+      var Ln = Math.sqrt(0.45 * 0.45 + 0.4 * 0.4 + 0.8 * 0.8);
+      gl.uniform3f(l.u_L, -0.45 / Ln, 0.4 / Ln, 0.8 / Ln);
+      gl.uniform2f(l.u_centre, u.cx, u.ty); gl.uniform2f(l.u_taille, L, H);
+      gl.uniform1f(l.u_rot, u.rot); gl.uniform1f(l.u_Rs, u.Rs); gl.uniform1f(l.u_visage, visage); gl.uniform1f(l.u_epars, u.epars);
+      gl.uniform1f(l.u_inacheve, u.inacheve); gl.uniform1f(l.u_temps, temps % 10000); gl.uniform1f(l.u_mouille, u.mouille);
+      gl.uniform1f(l.u_lum, u.lum); gl.uniform1f(l.u_vis, u.vis); gl.uniform1f(l.u_gouttes, u.gouttes); gl.uniform1f(l.u_orbite, E.orbite);
+      gl.uniform1f(l.u_echelle, u.echelle); gl.uniform1f(l.u_roulis, roulis); gl.uniform1f(l.u_unite, u.unite);
+      gl.uniform1f(l.u_dpr, dpr); gl.uniform1f(l.u_echP, echelleP); gl.uniform1f(l.u_gain, LEGER ? 1.25 : 0.95);
+      gl.uniform3f(l.u_ambre, OR_L[0] / 255, OR_L[1] * 0.68 / 255, OR_L[2] * 0.32 / 255);
+      gl.uniform3f(l.u_or, OR_L[0] / 255, OR_L[1] / 255, OR_L[2] / 255);
+      gl.uniform3f(l.u_pale, PALE_L[0] / 255, PALE_L[1] / 255, PALE_L[2] / 255);
+      gl.drawArrays(gl.POINTS, 0, G.n);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.drawImage(G.c, 0, 0, L, H);
+    }
+
     function dessinerGrands() {
       for (var k = 0; k < grands.length; k += 5) {
         var flou = grands[k + 4], t = grands[k + 2] * (flou ? 1 : 2.6);
@@ -1629,7 +1872,7 @@ body {
         for (var j = 1; j < NSf; j++) {                       // les extrémités, laissées de côté, font l'effilé
           var t = j / NSf, x = f.x0 - t * f.lg, y = f.y0 + f.pente * t + f.am * Math.sin(t * f.fr * 3.14 + f.ph + temps * 0.35);
           if (y > 0.92 || y < -0.92) { ouvert = false; continue; }
-          var lim = largeur(y) * Math.sqrt(Math.max(0, 1 - (y / 0.95) * (y / 0.95)));
+          var lim = demiLargeur(y);
           var z = Math.abs(x) > lim * 0.97 ? -0.05 - (Math.abs(x) - lim) * 0.8 : devant(x, y) + 0.014;
           var q = tourner(x, y, z);
           if (q.z < -0.05) { ouvert = false; continue; }
@@ -1826,6 +2069,12 @@ body {
         return q;
       }
       for (i = 0; i < NIV; i++) seaux[i].length = 0;
+      if (MAILLAGE && !GLR && !glEchec) GLR = preparerGL();
+      if (GLR) {
+        if (visage > 0.01 || gouttesVues > 0.01)
+          dessinerGL({ ca: ca, sa: sa, cb: cb, sb: sb, rot: rot, Rs: Rs, epars: eparsVu, inacheve: inacheve, mouille: mouille, lum: lum, vis: vis,
+                       gouttes: gouttesVues, echelle: echelle, cx: cx, ty: ty, unite: unite });
+      } else {
       var lx = -0.5, ly = 0.45, lz = 0.74;     // la lumière vient d'en haut, à gauche : le côté tourné vers elle
 
       for (i = 0; i < parts.length; i++) {
@@ -1867,10 +2116,11 @@ body {
           Hz = z2 * echelle + pt.dz * 0.9 * eparsVu;
           var dif = Math.max(0, nx1 * lx + ny2 * ly + nz2 * lz), bord = Math.pow(1 - Math.abs(nz2), 2.2);
           if (h.genre === 2) bH = (0.42 + 0.55 * dif + 0.45 * bord) * h.a;
-          else bH = (0.1 + 0.5 * Math.pow(dif, 1.4) + 0.85 * bord * (0.45 + 0.75 * dif) + 0.95 * h.trait * (0.45 + 0.75 * dif)) * h.a * (1 - 0.45 * Math.max(0, h.ombre));
+          else bH = (0.16 + 0.7 * Math.pow(dif, 1.4) + 0.75 * bord * (0.45 + 0.75 * dif) + 0.6 * h.trait * (0.45 + 0.75 * dif)) * h.a * (1 - 0.45 * Math.max(0, h.ombre));
           if (h.genre === 3) bH *= 1.6;          // le cou et les épaules, plus présents
           if (mouille > 0.02) bH *= 1 + 1.3 * mouille * Math.pow(Math.max(0, Math.sin(h.y * 9 + temps * 2.2 + pt.ph * 0.25)), 10);   // l'eau ruisselle
           if (dw > 0.02) bH *= (1 - fuite * fuite) * (1 + 0.5 * dw);
+          if (MAILLAGE && h.genre !== 2) bH = 1.15 * bH * bH;   // du contraste : seuls les reliefs éclairés ressortent
         }
         var X = Sx + (Hx - Sx) * m, Y = Sy + (Hy - Sy) * m, Z = Sz + (Hz - Sz) * m;
         var br = (bS + (bH - bS) * m) * (m > 0 ? 1 - m + m * vu : 1);
@@ -1895,6 +2145,7 @@ body {
         }).join(",");
         ctx.fillStyle = "rgba(" + col + "," + (0.18 + 0.82 * f).toFixed(3) + ")";
         for (k = 0; k < lot.length; k += 3) { var tt = lot[k + 2] * (0.65 + 0.5 * f); ctx.fillRect(lot[k] - tt / 2, lot[k + 1] - tt / 2, tt, tt); }
+      }
       }
       if (visage > 0.02) tracerFils(tourner, visage, inacheve, vis);
       dessinerGrands();
@@ -2091,6 +2342,7 @@ body {
 
     return {
       toucher: toucher,
+      surVisage: function (f) { surVisage = f; },
       secouer: function () {
         if (CALME || performance.now() < finPanne) return;
         etapeSuivante(); bonusFin = performance.now() + 25000;
@@ -2211,6 +2463,15 @@ body {
       DeviceMotionEvent.requestPermission().then(function (r) { if (r === "granted") ecouterMouvement(); }).catch(function () {});
     });
   } else if (window.DeviceMotionEvent) ecouterMouvement();
+  // Quand elle a un visage, la scène grandit ; jamais pendant la saisie (le clavier prend déjà la place).
+  var visageLa = false;
+  function ajusterScene() {
+    scene.classList.toggle("grande", visageLa && document.activeElement !== champ);
+    setTimeout(enBas, 1500);
+  }
+  Scene.surVisage(function (v) { visageLa = v; ajusterScene(); });
+  champ.addEventListener("focus", ajusterScene);
+  champ.addEventListener("blur", function () { setTimeout(ajusterScene, 200); });
   // L'épilogue : elle suit des yeux le curseur, ou le dernier endroit touché, partout dans la page.
   document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
   document.addEventListener("pointerdown", function (ev) { Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
