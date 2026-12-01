@@ -814,6 +814,7 @@ body {
     }
     montrerPistes();
     armerRelance();
+    try { Scene.echanges(moteur.ext().visite.tours); } catch (e) {}
   }
   function lancer(texte, meta) {
     Scene.ecouter(false);
@@ -1349,17 +1350,61 @@ body {
       }
       ctx.stroke();
     }
-    /* ---- La règle d'affichage de la tête : un cycle de 60 secondes, pour tout le monde.
-       Sphère liquide (0-14 s), sortie de l'eau (14-28 s), yeux ouverts (28-46 s), elle te regarde (46-55 s),
-       puis elle se referme et retourne au liquide. Le ciel et les anneaux suivent toujours la lecture.
-       Réduire les animations : pas de cycle, la tête suit les paliers comme avant. ---- */
-    var CYCLE_MS = 60000, debutCycle = performance.now();
-    var q0 = /[?&]cycle=(\d+)/.exec(location.search);              // pour les essais : un cycle accéléré
-    if (q0) CYCLE_MS = Math.max(4, +q0[1]) * 1000;
+    /* ---- La règle d'affichage de la tête : un cycle qui respire (45 à 90 s), jamais deux fois le même.
+       Étapes : 0 sphère liquide, 1 sortie de l'eau, 2 yeux ouverts, 3 elle te regarde, 4 retour au liquide.
+       Rien n'est verrouillé ; tout pousse :
+       - la lecture fixe jusqu'où va le cycle (visage aux yeux clos pour tous ; yeux ouverts dès le palier 10 ;
+         le regard de l'épilogue réservé à ceux qui ont fini le roman) ;
+       - secouer le téléphone passe à l'étape suivante, et permet une étape de plus pendant 25 s ;
+       - une caresse sur la sphère fait naître le visage ;
+       - parler : quand elle répond, le visage revient, et le cycle attend ;
+       - les échanges de la visite : à 3, la sphère dure moitié moins ; à 8, elle garde les yeux ouverts.
+       Réduire les animations : pas de cycle, la tête suit les paliers. ---- */
+    var P_REGARD = 10;
+    var horloge = 0, tour = null, bonusFin = 0, echangesVisite = 0;
+    var q0 = /[?&]cycle=(\d+)/.exec(location.search);              // pour les essais : un tour de durée fixe
+    function nouveauTour() {
+      var T = q0 ? Math.max(20, +q0[1]) : 45 + Math.random() * 45;
+      var sphere = T * (0.16 + 0.12 * Math.random()) * (echangesVisite >= 3 ? 0.5 : 1);
+      var sortie = Math.min(14, T * 0.2), retour = 5, regard = T * (0.12 + 0.08 * Math.random());
+      var yeuxD = Math.max(8, T - sphere - sortie - regard - retour);
+      if (echangesVisite >= 8) { sphere = 0; sortie = 0; retour = 0; }   // elle garde les yeux ouverts
+      var b = [sphere, sphere + sortie, sphere + sortie + yeuxD, sphere + sortie + yeuxD + regard];
+      return { b: b, fin: b[3] + retour };
+    }
+    tour = nouveauTour();
+    function etapeBrute() {
+      var b = tour.b;
+      return horloge < b[0] ? 0 : horloge < b[1] ? 1 : horloge < b[2] ? 2 : horloge < b[3] ? 3 : 4;
+    }
+    function plafond(maintenant) {
+      var p = niveau >= P_EPILOGUE ? 3 : niveau >= P_REGARD ? 2 : 1;
+      if (maintenant < bonusFin) p = Math.min(niveau >= P_EPILOGUE ? 3 : 2, p + 1);
+      return p;
+    }
     function stade(maintenant) {
       if (CALME) return { visage: niveau >= P_VISAGE, yeux: niveau >= P_YEUX, epi: niveau >= P_EPILOGUE };
-      var t = ((maintenant - debutCycle) % CYCLE_MS) / CYCLE_MS * 60;
-      return { visage: t >= 14 && t < 56, yeux: t >= 28 && t < 55, epi: t >= 46 && t < 55 };
+      var e = etapeBrute();
+      if (cible && (e === 0 || e === 4)) e = 2;          // elle parle : son visage revient
+      if (e === 4) return { visage: false, yeux: false, epi: false };
+      e = Math.min(e, plafond(maintenant));
+      return { visage: e >= 1, yeux: e >= 2, epi: e >= 3 };
+    }
+    function avancerCycle(dt) {
+      if (cible) return;                                  // pendant qu'elle parle, le cycle attend
+      horloge += dt;
+      while (horloge >= tour.fin) { horloge -= tour.fin; tour = nouveauTour(); }
+    }
+    function etapeSuivante() {                            // secousse : on passe à l'étape d'après
+      var e = etapeBrute();
+      if (e === 4) { tour = nouveauTour(); horloge = 0; if (!tour.b[0]) horloge = 0.01; }
+      else horloge = tour.b[e] + 0.01;
+      if (etapeBrute() === 4 && tour.fin === tour.b[3]) { tour = nouveauTour(); horloge = 0; }
+    }
+    function versVisage() {                               // la caresse ou la fin d'une réponse : le visage, sans attendre
+      var e = etapeBrute();
+      if (e === 4) { tour = nouveauTour(); horloge = tour.b[0] + 0.01; }
+      else if (e === 0) horloge = tour.b[0] + 0.01;
     }
     var st = { visage: false, yeux: false, epi: false };
     function nbAnneaux() { return 3 + (niveau >= P_INTERLUDE ? 1 : 0) + (niveau >= P_EPILOGUE ? 1 : 0); }
@@ -1384,6 +1429,7 @@ body {
       var n = nbAnneaux();
       for (k = 0; k < 5; k++) anneaux[k] = fige ? (k < n ? 1 : 0) : vers(anneaux[k], k < n ? 1 : 0, 0.8, dt);
       etoiles.forEach(function (s, i) { var v = i <= niveau ? 1 : 0; s.a = fige ? v : vers(s.a, v, 0.8, dt); });
+      if (!fige) avancerCycle(dt);
       st = stade(maintenant);
       var vVisage = st.visage ? 1 : 0;
       visage = fige ? vVisage : vers(visage, vVisage, 0.55, dt);
@@ -2031,6 +2077,7 @@ body {
       if (oui && performance.now() < finPanne) return false;
       if (oui === caresseEn) return caresseEn;
       caresseEn = oui;
+      if (oui && !CALME && !st.visage) versVisage();   // une caresse sur la sphère fait naître le visage
       if (oui && !cible) { expr = "douceur"; finExpr = Infinity; }
       else if (!oui && expr === "douceur" && finExpr === Infinity) finExpr = performance.now() + 1500;
       figer();
@@ -2044,19 +2091,32 @@ body {
 
     return {
       toucher: toucher,
+      secouer: function () {
+        if (CALME || performance.now() < finPanne) return;
+        etapeSuivante(); bonusFin = performance.now() + 25000;
+        ondes.push(performance.now()); frisson = 1; eclat = 0.8;
+      },
+      echanges: function (n) {
+        var avant = echangesVisite; echangesVisite = n;
+        if (avant < 8 && n >= 8 && !CALME) { tour = nouveauTour(); horloge = 0; }   // désormais, elle garde les yeux ouverts
+      },
       suivre: function (x, y) { var p = relatif(x, y); if (!p) return; suivi = { x: Math.max(-1, Math.min(1, p.x / 2.5)), y: Math.max(-1, Math.min(1, p.y / 2.5)) }; suiviT = performance.now(); },
       caresser: caresser,
       regarder: regarder,
       dedans: dedans,
-      parler: function (oui) { cible = oui ? 1 : 0; if (!oui) finExpr = performance.now() + 2200; figer(); },
+      parler: function (oui) {
+        cible = oui ? 1 : 0;
+        if (!oui) { finExpr = performance.now() + 2200; if (!CALME) { var e0 = etapeBrute(); if (e0 === 0 || e0 === 4) { versVisage(); horloge = tour.b[1] + 0.01; } } }
+        figer();
+      },
       expression: function (nom) { expr = nom || "repos"; finExpr = performance.now() + 2200; figer(); },
       ecouter: function (oui) { ecoute = !!oui; figer(); },
       onde: function () { if (!CALME) ondes.push(performance.now()); },
       lecture: function (n, immediat) {
         niveau = typeof n === "number" ? n : -1;
         if (immediat) {                        // à l'ouverture : elle est déjà là, et se réveille (un bref ruissellement)
-          debutCycle = performance.now();     // chaque ouverture commence par la sphère
-          visage = stade(debutCycle).visage ? 1 : 0;
+          horloge = 0; tour = nouveauTour();  // chaque ouverture commence par la sphère
+          visage = stade(performance.now()).visage ? 1 : 0;
           reveil = visage && !CALME ? 1 : 0;
           yeux = 0; epiVif = 0; epiLent = 0; secheT = 0;
           etoiles.forEach(function (s, i) { s.a = i <= niveau ? 1 : 0; });
@@ -2130,6 +2190,27 @@ body {
     if (Scene.toucher(d.x0, d.y0) === "saturation") reagirToucher("saturation");
   }
   scene.addEventListener("pointerup", lacher);
+  // Secouer le téléphone : la tête passe à l'étape suivante. Sur iPhone, l'autorisation est demandée au premier toucher de la présence.
+  var secousses = [], derniereSecousse = 0, mouvementDemande = false;
+  function ecouterMouvement() {
+    window.addEventListener("devicemotion", function (ev) {
+      var a = ev.acceleration, g = ev.accelerationIncludingGravity, f = 0;
+      if (a && a.x !== null) f = Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+      else if (g && g.x !== null) f = Math.abs(Math.sqrt(g.x * g.x + g.y * g.y + g.z * g.z) - 9.81);
+      if (f < 14) return;
+      var m = performance.now();
+      secousses = secousses.filter(function (t) { return m - t < 900; });
+      if (!secousses.length || m - secousses[secousses.length - 1] > 120) secousses.push(m);
+      if (secousses.length >= 3 && m - derniereSecousse > 1800) { derniereSecousse = m; secousses = []; Scene.secouer(); }
+    });
+  }
+  if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === "function") {
+    scene.addEventListener("pointerdown", function demander() {
+      if (mouvementDemande) return;
+      mouvementDemande = true;
+      DeviceMotionEvent.requestPermission().then(function (r) { if (r === "granted") ecouterMouvement(); }).catch(function () {});
+    });
+  } else if (window.DeviceMotionEvent) ecouterMouvement();
   // L'épilogue : elle suit des yeux le curseur, ou le dernier endroit touché, partout dans la page.
   document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
   document.addEventListener("pointerdown", function (ev) { Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
