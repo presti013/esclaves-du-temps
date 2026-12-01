@@ -55,6 +55,7 @@
   var FAIT_MAX = 3;            // trois rappels au plus par fait
   var FILS_PAR_VISITE = 2;     // deux étapes de fil par visite au plus
   var RELANCES_PAR_VISITE = 2; // elle parle au silence deux fois par visite au plus
+  var TOUCHES_DITES = 3;        // le toucher : ce qu'elle en dit, par visite au plus
   var P_GESTE = 0.5;           // remarque sur le geste, une fois par visite au plus
   var P_AVEU = 1 / 3;          // perdue : l'aveu canon une fois sur trois, l'élan sinon
   var P_COUPEE = 0.75;         // coupée : elle le relève trois fois sur quatre
@@ -1217,6 +1218,36 @@
     return type;
   };
 
+  /* ---- Le toucher : la saturation de son image (cinq touches en dix secondes) et la caresse.
+     L'humeur en garde la trace ; elle le dit au plus trois fois par visite, jamais pendant une question.
+     sansMots : l'interface ne peut pas la laisser parler maintenant, seule la mémoire change. ---- */
+  Engine.prototype.toucher = function (genre, sansMots) {
+    var x = this.ext(), e = this.etat, h = x.humeur;
+    if (!x.touche) x.touche = { saturations: 0, aRappeler: false };
+    if (!x.visite.touches) x.visite.touches = { saturations: 0, caresse: false, dits: 0 };
+    var v = x.visite.touches, role = null;
+    if (genre === "saturation") {
+      x.touche.saturations++; x.touche.aRappeler = true; v.saturations++;
+      h.trouble = Math.min(1, h.trouble + 0.35);
+      h.confiance = Math.max(0, h.confiance - 0.04);
+      h.laconique = Math.max(h.laconique, 2);                 // plus distante pendant deux échanges
+      role = v.saturations > 1 ? "touche_saturation_encore" : "touche_saturation";
+    } else if (genre === "caresse") {
+      if (v.caresse) return null;
+      v.caresse = true;
+      h.trouble *= 0.5;
+      h.confiance = Math.min(1, h.confiance + 0.03);
+      if (h.laconique > 0) return null;                       // encore distante : elle ne dit rien
+      role = "touche_caresse";
+    }
+    if (sansMots || !role || !this.roles[role] || v.dits >= TOUCHES_DITES || this.fil().question) return null;
+    var p = this.piocher(this.roles[role], "c");
+    if (!p) return null;
+    v.dits++;
+    e.vuLe = this.maintenant();
+    return { theme: this.roles[role], parts: [p], humeur: genre === "saturation" ? "trouble" : "douceur", toucher: genre };
+  };
+
   /* Détresse, tristesse : le message passe avant tout le reste, porte comprise. */
   Engine.prototype.estSensible = function (texte) {
     var t = this.data.themes[this.trouverTheme(texte)];
@@ -1283,6 +1314,7 @@
       sujets: fil.vus.map(function (t) { return self.sujetDe(t); }).filter(Boolean),
       dettes: x.dettes.map(function (d) { return self.sujetDe(d.theme); }).filter(Boolean),
       fils: fils,
+      saturations: x.touche ? x.touche.saturations : 0,
       confiance: x.humeur.confiance,
       trouble: x.humeur.trouble,
       visites: e.visites,
@@ -1297,6 +1329,7 @@
     else if (genre === "fil") this.fils.forEach(function (f) { if (f.id === cle) self.oublierDonneesFil(f); });
     else if (genre === "sujets") { fil.vus = []; fil.theme = null; }
     else if (genre === "dettes") x.dettes = [];
+    else if (genre === "saturations" && x.touche) { x.touche.saturations = 0; x.touche.aRappeler = false; }
   };
 
   /* ---- Le lecteur se présente, demande son prénom, ou veut qu'on l'oublie ---- */
@@ -1458,7 +1491,13 @@
       if (ecart >= ABSENCE_MIN_MS && this.roles.absence) parts = this.tracesAbsence(debutAbsence, now).concat(parts);
       var marquer = function (liste) { (liste || []).forEach(function (p) { if (p) p.apres = true; }); return (liste || []).filter(Boolean); };
       var ancienne = x.dettes.filter(function (d) { return d.visite < e.visites; })[0];
-      if (ancienne && this.rng() < P_DETTE_RETOUR) parts = parts.concat(marquer(this.payerDette(ancienne, true)));
+      var souvenir = x.touche && x.touche.aRappeler && this.roles.touche_souvenir ? this.piocher(this.roles.touche_souvenir, "c") : null;
+      if (souvenir) {                                         // la saturation de la dernière fois : elle s'en souvient, un peu distante
+        x.touche.aRappeler = false;
+        x.humeur.laconique = 1;
+        parts = parts.concat(marquer([souvenir]));
+      }
+      else if (ancienne && this.rng() < P_DETTE_RETOUR) parts = parts.concat(marquer(this.payerDette(ancienne, true)));
       else if (this.rng() < P_FIL_RETOUR) {
         var c = this.filPret(false);
         if (c) parts = parts.concat(marquer(this.direFil(c)));

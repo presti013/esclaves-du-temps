@@ -58,6 +58,7 @@ body {
   touch-action: manipulation;              /* toucher vite ne zoome pas */
   -webkit-tap-highlight-color: transparent;
 }
+.scene canvas, .entete { touch-action: none; }   /* glisser le doigt sur elle ne fait pas défiler */
 .scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .scene::after {
   content: "";
@@ -1030,6 +1031,7 @@ body {
     });
     if (c.sujets.length) { rien = false; ligneCarnet(gabarit("sujets", { v: c.sujets.join(", ") }), function () { moteur.oublierCarnet("sujets"); }); }
     if (c.dettes.length) ligneCarnet(gabarit("dettes", { v: c.dettes.join(", ") }), function () { moteur.oublierCarnet("dettes"); });
+    if (c.saturations) ligneCarnet(gabarit("saturations", { v: c.saturations }, "#> saturations de mon image : {v}"), function () { moteur.oublierCarnet("saturations"); });
     if (c.fils.length) ligneCarnet(gabarit("fils", { v: c.fils.map(function (f) { return f.nom + " " + Math.min(f.etape, f.sur) + "/" + f.sur; }).join(" · ") }));
     if (rien) ligneCarnet(gabarit("carnetVide", null, "#> rien de toi pour l’instant."));
     ligneCarnet(gabarit("humeur", { c: c.confiance.toFixed(2), t: c.trouble.toFixed(2) }));
@@ -1101,6 +1103,7 @@ body {
         return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
       };
     }
+    function hachis(n) { var v = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; }   // un hasard fixe par cran, de -1 à 1
     function borne(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
     function lisse(a, b, x) { var t = borne((x - a) / (b - a)); return t * t * (3 - 2 * t); }
     function vers(v, c, vitesse, dt) { return v + (c - v) * (1 - Math.exp(-dt * vitesse)); }
@@ -1186,9 +1189,10 @@ body {
       else if (nom === "douceur") { c.lum = -0.3; c.chaleur = 0.35; c.ferme = 0.75; c.regard = 0.8; c.tangage = 0.07; c.lent = 1; c.flux = 1; c.pupille = 0.38; }
       else if (nom === "trouble") { c.lum = 0.05; c.ferme = 0.2; c.orbite = 0.6; c.pupille = 0.24; c.epars = age < 0.3 ? 1 : borne(1 - (age - 0.3) / 1.2); }
       else if (nom === "discretion") { c.lum = -0.55; c.ferme = 1; c.orbite = 0.05; c.lent = 0.5; c.serre = 1; c.fumee = 1; c.pupille = 0.3; }
-      else if (nom === "colere") {               // cinq touches trop vite : elle se disperse par à-coups, l'œil étréci
-        c.lum = 0.35; c.orbite = 2.4; c.pupille = 0.16; c.tangage = -0.06;
-        c.epars = age < 2.8 ? 0.4 + 0.4 * Math.abs(Math.sin(age * 6)) : borne(0.8 * (1 - (age - 2.8) / 1.2));
+      else if (nom === "saturation") {           // cinq touches trop vite : une panne de l'image, pas une émotion
+        c.lum = 0.3; c.orbite = 2.4;
+        var cran = Math.floor(age * 6), saut = (Math.sin(cran * 12.9898) * 43758.5453) % 1;   // la dispersion saute par crans
+        c.epars = age < 2.8 ? 0.15 + 0.7 * Math.abs(saut) : borne(0.6 * (1 - (age - 2.8) / 1.2));
       }
       return c;
     }
@@ -1198,7 +1202,8 @@ body {
     var visage = 0, yeux = 0, phases = [0, 0, 0, 0, 0, 0, 0], anneaux = [1, 1, 1, 0, 0];
     var expr = "repos", finExpr = 0, ecoute = false, nomActif = "repos", debutNom = performance.now();
     var E = cibles("repos", 0);
-    var elan = 0, frisson = 0, secousse = 0, finColere = 0, geo = null;   // le toucher
+    var elan = 0, frisson = 0, secousse = 0, panne = 0, finPanne = 0, geo = null;   // le toucher
+    var vise = null, regX = 0, regY = 0;          // le regard qui suit le doigt
     var sol = [], poussiere = [], parts = [], etoiles = [], ondes = [], etincelles = [], bouffees = [];
     var hasard = graine(9);
 
@@ -1301,7 +1306,7 @@ body {
       var nom = nomVoulu(maintenant), k;
       if (nom !== nomActif) { nomActif = nom; debutNom = maintenant; if (nom === "joie" && !fige && !CALME) jaillir(); }
       var c = cibles(nom, (maintenant - debutNom) / 1000);
-      for (k in c) E[k] = fige ? c[k] : vers(E[k], c[k], k === "epars" ? 9 : 3, dt);
+      for (k in c) E[k] = fige ? c[k] : vers(E[k], c[k], k === "epars" ? (nom === "saturation" ? 40 : 9) : 3, dt);
       voix = fige ? cible : vers(voix, cible, 3, dt);
       var n = nbAnneaux();
       for (k = 0; k < 5; k++) anneaux[k] = fige ? (k < n ? 1 : 0) : vers(anneaux[k], k < n ? 1 : 0, 0.8, dt);
@@ -1310,9 +1315,12 @@ body {
       visage = fige ? vVisage : vers(visage, vVisage, 0.55, dt);
       yeux = fige ? (niveau >= P_YEUX ? 1 : 0) : vers(yeux, niveau >= P_YEUX && visage > 0.85 ? 1 : 0, 0.5, dt);   // lentement
       eclat *= Math.exp(-dt * 2.5);
-      var vRouge = maintenant < finColere ? 1 : 0;
+      var vRouge = maintenant < finPanne ? 1 : 0;
       rouge = fige ? vRouge : vers(rouge, vRouge, vRouge ? 4 : 0.9, dt);
-      elan *= Math.exp(-dt * 1.4); frisson *= Math.exp(-dt * 3); secousse *= Math.exp(-dt * (maintenant < finColere ? 0.5 : 2.5));
+      elan *= Math.exp(-dt * 1.4); frisson *= Math.exp(-dt * 3); secousse *= Math.exp(-dt * (maintenant < finPanne ? 0.5 : 2.5));
+      panne = fige ? vRouge : vers(panne, vRouge, vRouge ? 12 : 3, dt);
+      regX = fige ? (vise ? vise.x : 0) : vers(regX, vise ? vise.x : 0, vise ? 5 : 1.5, dt);
+      regY = fige ? (vise ? vise.y : 0) : vers(regY, vise ? vise.y : 0, vise ? 5 : 1.5, dt);
       temps += dt * (0.45 + 0.75 * voix + 3 * elan);          // le temps de la scène : lent au repos
       souffle += dt * 2 * Math.PI / (5 * (1 + 0.5 * E.lent)); // la respiration, toutes les cinq secondes environ
       for (k = 0; k < phases.length; k++) phases[k] += dt * (0.35 + 0.08 * (k % 3)) * (0.5 + 0.9 * voix + 2.5 * elan) * (k % 2 ? -1 : 1);
@@ -1363,7 +1371,7 @@ body {
           var y1 = -z0 * si, z1 = z0 * ci;                         // inclinaison
           var x2 = x0 * cl + z1 * sl, z2 = -x0 * sl + z1 * cl;     // lacet
           var q = projeter(x2, centreY + y1, z2, cx, cy, unite);
-          if (px !== null && (z2 > 0) === devantSeul) {
+          if (px !== null && (z2 > 0) === devantSeul && !(panne > 0.05 && hachis(j * 7 + k * 131 + brin * 17 + Math.floor(temps * 9)) > 1 - 0.9 * panne)) {   // saturée : des anneaux rompus
             var a = al0 * dfn.al * poids * (dfn.trace > 6 ? 0.6 : Math.pow(1 - j / seg, 1.4)) * (0.55 + 0.45 * voix + 0.3 * E.chaleur) * (1 - 0.6 * E.fumee);
             if (!brin && j < seg * 0.5) {                          // le halo de la tête de traînée
               ctx.strokeStyle = "rgba(" + OR + "," + (a * 0.18).toFixed(3) + ")";
@@ -1394,7 +1402,11 @@ body {
       var unite = hc * 0.3;                   // une demi-hauteur de tête, en pixels
       geo = { cx: cx, ty: ty, unite: unite };
       teinter();
-      if (secousse > 0.01) { cx += secousse * unite * 0.035 * Math.sin(maintenant * 0.047); ty += secousse * unite * 0.02 * Math.sin(maintenant * 0.061); }
+      if (secousse > 0.01) {                  // la saturation : l'image saute d'une place à l'autre, sans glisser
+        var cranS = Math.floor(maintenant / 90);
+        cx += secousse * unite * 0.07 * hachis(cranS); ty += secousse * unite * 0.04 * hachis(cranS + 7);
+      }
+      cx += regX * unite * 0.07; ty += regY * unite * 0.04;   // elle se penche vers le doigt
       var b = Math.sin(souffle), amp = 0.03 + 0.04 * voix;
       var i, k, s;
 
@@ -1509,8 +1521,9 @@ body {
       tracerAnneaux(cx, ty, unite, false, centreY);
 
       // Les points : une sphère qui tourne, puis une tête en relief.
-      var lacet = E.lacet + 0.07 * Math.sin(temps * 0.3) * (1 - E.lacet) + 0.14 * secousse * Math.sin(maintenant * 0.031),
-          tang = E.tangage + 0.03 * Math.sin(temps * 0.23) + 0.08 * secousse * Math.sin(maintenant * 0.043);
+      var cranT = Math.floor(maintenant / 110);
+      var lacet = E.lacet + 0.07 * Math.sin(temps * 0.3) * (1 - E.lacet) + 0.16 * secousse * hachis(cranT + 3) + 0.5 * regX,
+          tang = E.tangage + 0.03 * Math.sin(temps * 0.23) + 0.1 * secousse * hachis(cranT + 11) - 0.22 * regY;
       var eparsVu = E.epars + 0.3 * frisson;
       var ca = Math.cos(lacet), sa = Math.sin(lacet), cb = Math.cos(tang), sb = Math.sin(tang);
       var rot = temps * 0.25, cr = Math.cos(rot), sr = Math.sin(rot);
@@ -1602,7 +1615,7 @@ body {
             ctx.stroke();
           }
           if (ouverture > 0.05) {
-            var gx = ox + Math.sin(temps * 0.21 + oe) * re * 0.12, gy = oyy + E.regard * re * 0.35;
+            var gx = ox + Math.sin(temps * 0.21 + oe) * re * 0.12 + regX * re * 0.5, gy = oyy + E.regard * re * 0.35 + regY * re * 0.3;
             var ry = re * Math.min(1, ouverture * 1.2);
             var aura = ctx.createRadialGradient(gx, gy, 0, gx, gy, re * 3.2);
             aura.addColorStop(0, "rgba(" + ARGENT + "," + (0.55 * ouverture * forceVis).toFixed(3) + ")");
@@ -1643,6 +1656,20 @@ body {
         }
         ctx.globalAlpha = 1;
       }
+      // Saturée : des bandes de l'image décalées, et deux lignes de balayage.
+      if (panne > 0.05) {
+        var cranB = Math.floor(maintenant / 70), W = toile.width, HH = toile.height;
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = "source-over";
+        for (var bnd = 0; bnd < 5; bnd++) {
+          var hb = Math.round((2 + 12 * Math.abs(hachis(cranB * 5 + bnd))) * dpr);
+          var yb = Math.round((0.5 + 0.5 * hachis(cranB * 3 + bnd * 11)) * (HH - hb));
+          var dxb = Math.round(hachis(cranB * 7 + bnd * 5) * 40 * dpr * panne);
+          if (dxb) ctx.drawImage(toile, 0, yb, W, hb, dxb, yb, W, hb);
+        }
+        ctx.fillStyle = "rgba(" + PALE + "," + (0.22 * panne).toFixed(3) + ")";
+        for (bnd = 0; bnd < 2; bnd++) ctx.fillRect(0, Math.round((0.5 + 0.5 * hachis(cranB * 13 + bnd)) * HH), W, Math.max(1, Math.round(dpr)));
+        ctx.restore();
+      }
       ctx.globalCompositeOperation = "source-over";
     }
 
@@ -1671,8 +1698,9 @@ body {
       if (actif && !CALME) requestAnimationFrame(function (m) { avant = m; boucle(m); });
     });
 
-    /* ---- Le toucher : chaque touche l'anime au hasard ; cinq en dix secondes, la colère ---- */
-    var touches = [], dernierGeste = -1, avantColere = null;
+    /* ---- Le toucher : chaque touche l'anime au hasard ; cinq en dix secondes, la saturation ;
+       un appui long ou un glissement lent, la caresse ; un doigt qui glisse, elle le suit du regard. ---- */
+    var touches = [], dernierGeste = -1, avantPanne = null, caresseEn = false;
     var GESTES = [
       { parle: false, faire: function (m) { exprBreve("trouble", m, 1700); } },             // elle se disperse puis se reforme
       { parle: false, faire: function (m) { exprBreve("joie", m, 1900); } },                // étincelles, anneaux de joie
@@ -1682,44 +1710,67 @@ body {
       { parle: true, faire: function () { frisson = 1; eclat = 0.8; } }                      // un frisson de lumière
     ];
     function exprBreve(nom, m, duree) { expr = nom; finExpr = m + duree; }
-    function dedans(x, y) {
-      if (!geo) return false;
+    function relatif(x, y) {
+      if (!geo) return null;
       var r = toile.getBoundingClientRect();
-      var dx = (x - r.left - geo.cx) / geo.unite, dy = (y - r.top - geo.ty) / geo.unite;
-      return dx * dx / 2.6 + dy * dy / 3.6 < 1;       // la tête, la sphère et l'essentiel des anneaux
+      return { x: (x - r.left - geo.cx) / geo.unite, y: (y - r.top - geo.ty) / geo.unite };
     }
-    function colere(m) {
+    function dedans(x, y) {
+      var p = relatif(x, y);
+      return !!p && p.x * p.x / 2.6 + p.y * p.y / 3.6 < 1;   // la tête, la sphère et l'essentiel des anneaux
+    }
+    function saturer(m) {
       touches = [];
-      avantColere = { expr: expr, finExpr: finExpr };
-      finColere = m + 4200;
-      expr = "colere"; finExpr = finColere;
-      if (CALME) { figer(); setTimeout(finirColere, 4300); return; }
+      if (caresseEn) caresser(false);
+      avantPanne = { expr: expr, finExpr: finExpr };
+      finPanne = m + 4200;
+      expr = "saturation"; finExpr = finPanne;
+      setTimeout(finirPanne, 4300);
+      if (CALME) { figer(); return; }
       secousse = 1; elan = 2.2; eclat = 1;
       jaillir(); setTimeout(jaillir, 600);
       [0, 350, 700].forEach(function (d) { setTimeout(function () { ondes.push(performance.now()); }, d); });
-      setTimeout(finirColere, 4300);
     }
-    function finirColere() {
-      if (expr === "colere" && avantColere) { expr = avantColere.expr; finExpr = Math.max(avantColere.finExpr, performance.now()); }
-      avantColere = null; figer();
+    function finirPanne() {
+      if (expr === "saturation" && avantPanne) { expr = avantPanne.expr; finExpr = Math.max(avantPanne.finExpr, performance.now()); }
+      avantPanne = null; figer();
     }
+    // Une touche brève. Renvoie « saturation », « geste », ou rien si le doigt est tombé à côté.
     function toucher(x, y) {
-      if (!dedans(x, y)) return false;
+      if (!dedans(x, y)) return null;
       var m = performance.now();
-      if (m < finColere) return true;                  // pendant la colère, elle ne répond plus au doigt
+      if (m < finPanne) return "geste";               // saturée, elle ne répond plus au doigt
       touches = touches.filter(function (t) { return m - t < 10000; });
       touches.push(m);
-      if (touches.length >= 5) { colere(m); return true; }
-      if (CALME) return true;                          // « réduire les animations » : seule la colère se voit, figée
+      if (touches.length >= 5) { saturer(m); return "saturation"; }
+      if (CALME) return "geste";                       // « réduire les animations » : seule la saturation se voit, figée
       var possibles = [];
       for (var i = 0; i < GESTES.length; i++) if (i !== dernierGeste && (GESTES[i].parle || !cible)) possibles.push(i);
       dernierGeste = possibles[Math.floor(Math.random() * possibles.length)];
       GESTES[dernierGeste].faire(m);
-      return true;
+      return "geste";
+    }
+    // La caresse : tant que le doigt reste posé doucement, elle s'apaise (sauf si elle parle).
+    function caresser(oui) {
+      if (oui && performance.now() < finPanne) return false;
+      if (oui === caresseEn) return caresseEn;
+      caresseEn = oui;
+      if (oui && !cible) { expr = "douceur"; finExpr = Infinity; }
+      else if (!oui && expr === "douceur" && finExpr === Infinity) finExpr = performance.now() + 1500;
+      figer();
+      return caresseEn;
+    }
+    // Le regard : la tête (ou la sphère) se tourne et se penche vers le doigt ; null le relâche.
+    function regarder(x, y) {
+      var p = x === null ? null : relatif(x, y);
+      vise = p && !CALME ? { x: Math.max(-1, Math.min(1, p.x / 2.2)), y: Math.max(-1, Math.min(1, p.y / 2.2)) } : null;
     }
 
     return {
       toucher: toucher,
+      caresser: caresser,
+      regarder: regarder,
+      dedans: dedans,
       parler: function (oui) { cible = oui ? 1 : 0; if (!oui) finExpr = performance.now() + 2200; figer(); },
       expression: function (nom) { expr = nom || "repos"; finExpr = performance.now() + 2200; figer(); },
       ecouter: function (oui) { ecoute = !!oui; figer(); },
@@ -1740,12 +1791,65 @@ body {
     };
   })();
 
-  // Toucher la présence l'anime ; les boutons, le menu et le nom gardent leur rôle.
-  document.getElementById("scene").addEventListener("pointerdown", function (ev) {
-    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+  /* ---- Toucher la présence (smartphone d'abord, souris aussi) ----
+     touche brève : une animation au hasard ; cinq en dix secondes : saturation, puis elle en parle ;
+     doigt posé immobile ou glissement lent : caresse ; doigt qui glisse : elle le suit du regard.
+     Les boutons, le menu et le nom gardent leur rôle. */
+  var doigt = null;
+  var TOUCHE_MS = 350, BOUGE_PX = 14, CARESSE_MS = 550, CARESSE_DITE_MS = 1200, LENT_PX_MS = 0.3;
+  function scenePeutParler() {
+    return !occupe && !document.hidden && menu.hidden && !(paliers && paliers.mode !== "repos");
+  }
+  function reagirToucher(genre) {
+    var r = moteur.toucher(genre, !scenePeutParler());
+    ecrire(moteur.etat);
+    if (!r) return;
+    setTimeout(function () {                   // les mots viennent après l'animation
+      if (!scenePeutParler()) return;
+      clearTimeout(relanceMinuterie);
+      verrouiller(true);
+      dire(r).then(finParole, finParole);
+    }, genre === "saturation" ? 4500 : 600);
+  }
+  var scene = document.getElementById("scene");
+  scene.addEventListener("pointerdown", function (ev) {
+    if (doigt || (ev.pointerType === "mouse" && ev.button !== 0)) return;
     if (ev.target.closest && ev.target.closest("button, a, select, input, label, .menu, .nom, .canal, .invite-install")) return;
-    Scene.toucher(ev.clientX, ev.clientY);
+    if (!Scene.dedans(ev.clientX, ev.clientY)) return;
+    doigt = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, t0: performance.now(), chemin: 0, px: ev.clientX, py: ev.clientY, bouge: false, caresse: false, debutCaresse: 0 };
+    try { scene.setPointerCapture(ev.pointerId); } catch (e) {}
+    doigt.minuterie = setTimeout(function () {
+      if (doigt && !doigt.bouge && Scene.caresser(true)) { doigt.caresse = true; doigt.debutCaresse = performance.now(); }
+    }, CARESSE_MS);
   });
+  scene.addEventListener("pointermove", function (ev) {
+    if (!doigt || ev.pointerId !== doigt.id) return;
+    doigt.chemin += Math.hypot(ev.clientX - doigt.px, ev.clientY - doigt.py);
+    doigt.px = ev.clientX; doigt.py = ev.clientY;
+    if (!doigt.bouge && Math.hypot(ev.clientX - doigt.x0, ev.clientY - doigt.y0) > BOUGE_PX) doigt.bouge = true;
+    if (!doigt.bouge) return;
+    if (ev.pointerType !== "mouse" || ev.buttons) Scene.regarder(ev.clientX, ev.clientY);
+    var duree = performance.now() - doigt.t0;
+    var lent = duree > 900 && doigt.chemin / duree < LENT_PX_MS;     // un glissement lent est une caresse
+    if (lent && !doigt.caresse && Scene.caresser(true)) { doigt.caresse = true; doigt.debutCaresse = performance.now(); }
+    else if (!lent && doigt.caresse && doigt.chemin / duree > LENT_PX_MS * 2.5) { Scene.caresser(false); doigt.caresse = false; }
+  });
+  function lacher(ev) {
+    if (!doigt || ev.pointerId !== doigt.id) return;
+    var d = doigt; doigt = null;
+    clearTimeout(d.minuterie);
+    Scene.regarder(null);
+    var duree = performance.now() - d.t0;
+    if (d.caresse) {
+      Scene.caresser(false);
+      if (ev.type === "pointerup" && performance.now() - d.debutCaresse >= CARESSE_DITE_MS) reagirToucher("caresse");
+      return;
+    }
+    if (ev.type !== "pointerup" || d.bouge || duree > TOUCHE_MS) return;
+    if (Scene.toucher(d.x0, d.y0) === "saturation") reagirToucher("saturation");
+  }
+  scene.addEventListener("pointerup", lacher);
+  scene.addEventListener("pointercancel", lacher);
 
   /* ---- Ouverture ------------------------------------------------------ */
   function ouvrir() {
