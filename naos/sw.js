@@ -1,6 +1,6 @@
 /* NAOS-9 — fonctionnement hors ligne. La version change à chaque assemblage. */
-var VERSION = "naos9-13a70efc5f";
-var FICHIERS = ["./", "index.html", "naos-engine.js", "naos-paliers.js", "naos-data.js", "manifest.webmanifest",
+var VERSION = "naos9-13a70efc5f-35236358c8";
+var FICHIERS = ["./", "index.html", "naos-engine.js", "naos-paliers.js", "naos-data.js", "naos-plus.js", "manifest.webmanifest",
                 "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", function (ev) {

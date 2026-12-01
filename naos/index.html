@@ -167,6 +167,13 @@ body {
 .choix button:disabled { color: var(--pierre-sombre); cursor: default; }
 .choix button.choisi { color: var(--or); border-color: var(--or-sourd); }
 
+.tour.naos .ligne a { color: var(--or); text-decoration: underline; text-underline-offset: 3px; }
+.carnet-lignes { display: flex; flex-direction: column; gap: 10px; }
+.carnet-ligne { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; border-top: 1px solid var(--filet); padding-top: 10px; }
+.carnet-ligne p { margin: 0; font-family: var(--machine); font-size: 0.8rem; line-height: 1.5; color: var(--or-sourd); overflow-wrap: anywhere; }
+.carnet-ligne button { font: inherit; font-size: 0.72rem; color: var(--pierre); background: transparent; border: 1px solid var(--filet); min-height: 44px; min-width: 44px; padding: 0 10px; cursor: pointer; flex: 0 0 auto; }
+.carnet-ligne button:hover { border-color: var(--or-sourd); color: var(--or-pale); }
+
 .tour.lecteur { align-items: flex-end; }
 .tour.lecteur p {
   font-family: var(--machine); font-size: 0.86rem; color: var(--pierre);
@@ -288,8 +295,9 @@ body {
         <button type="button" data-humeur="discretion">discrétion</button>
       </div>
     </div>
+    <button type="button" id="ouvrir-carnet">Carnet</button>
     <button type="button" id="purger">Purger la mémoire</button>
-    <p class="discret">Ce que NAOS-9 retient de toi, ton prénom compris, reste sur cet appareil. Une question qu'elle ne reconnaît pas peut être lue par une IA, sans ton prénom, qui choisit seulement le sujet de sa réponse.</p>
+    <p class="discret" id="vie-privee">Ce que NAOS-9 retient de toi, ton prénom compris, reste sur cet appareil. Une question qu'elle ne reconnaît pas peut être lue par une IA, sans ton prénom, qui choisit seulement le sujet de sa réponse.</p>
   </div>
 </header>
 
@@ -334,8 +342,19 @@ body {
       <p class="variante">Depuis iOS 16.4, Chrome et Edge proposent aussi « Sur l'écran d'accueil » dans leur menu Partager. Safari reste le plus sûr.</p>
     </div>
 
-    <p class="installer-note">Ta conversation et ton prénom restent sur cet appareil. Pour tout effacer : menu ⋯ → « Purger la mémoire ».</p>
+    <p class="installer-note" id="note-installer">Ta conversation et ton prénom restent sur cet appareil. Pour tout effacer : menu ⋯ → « Purger la mémoire ».</p>
     <p class="installer-note" id="installer-apercu" hidden>Ceci est un aperçu : l'installation fonctionnera depuis le site.</p>
+  </div>
+</div>
+
+<div class="installer" id="carnet" role="dialog" aria-modal="true" aria-labelledby="carnet-titre">
+  <div class="installer-feuille">
+    <div class="installer-tete">
+      <h2 id="carnet-titre">Carnet</h2>
+      <button type="button" class="installer-fermer" id="carnet-fermer" aria-label="Fermer">✕</button>
+    </div>
+    <p class="installer-note" id="carnet-note">Ce que NAOS-9 garde de toi. Tout ce qui figure ici vit sur cet appareil et n’en sort pas.</p>
+    <div class="carnet-lignes" id="carnet-lignes"></div>
   </div>
 </div>
 
@@ -350,6 +369,7 @@ body {
 </form>
 
 <script src="naos-data.js"></script>
+<script src="naos-plus.js"></script>
 <script src="naos-engine.js"></script>
 <script src="naos-paliers.js"></script>
 <script>
@@ -374,7 +394,7 @@ body {
     try { localStorage.removeItem(CLE); } catch (e) {}
   }
 
-  var moteur = new NaosEngine.Engine(window.NAOS_DATA, lire(), { sansBrouillage: CALME });
+  var moteur = new NaosEngine.Engine(window.NAOS_DATA, lire(), { sansBrouillage: CALME, plus: window.NAOS_PLUS, niveau: niveauLecteur });
 
   /* ---- Paliers de lecture : ce que le lecteur a déjà ouvert ---------- */
   var CLE_PALIERS = "naos9.paliers.v1";
@@ -404,35 +424,95 @@ body {
     return "ligne";
   }
 
-  /* ---- Écriture d'une ligne : frappe progressive, brouillage rare ---- */
+  /* ---- La parole en cours (lot 5) -------------------------------------
+     Le lecteur peut lui couper la parole : sa ligne s'arrête net sur un tiret.
+     Jamais pendant une détresse (les lignes d'écoute s'affichent en entier),
+     jamais pendant une porte ou un test. */
+  var parole = null;                 // { coupee, sensible } : la réponse en train de s'écrire
+  var enAttente = null;              // le message qui a coupé la parole, traité dès qu'elle s'est tue
+  var P_DEUX_TEMPS = 0.3;            // une réponse arrive parfois en deux messages
+  var P_HESITATION = 0.25;           // les trois points s'arrêtent puis reprennent
+  function coupable() {
+    return !!(occupe && parole && !parole.coupee && !parole.sensible && (!paliers || paliers.mode === "repos"));
+  }
+  function attendreCoupable(ms, jeton) {
+    return new Promise(function (r) {
+      if (CALME || !ms) return r();
+      var fin = Date.now() + ms;
+      (function tic() { if ((jeton && jeton.coupee) || Date.now() >= fin) return r(); setTimeout(tic, 40); })();
+    });
+  }
+  /* Parfois les points s'éteignent, puis reprennent : la ligne se relance (une hésitation de machine, 2.3). */
+  function hesiter(attente, ms, jeton) {
+    if (CALME || jeton.sensible || Math.random() >= P_HESITATION) return attendreCoupable(ms, jeton);
+    var avant = Math.round(ms * 0.45);
+    return attendreCoupable(avant, jeton).then(function () {
+      if (jeton.coupee) return;
+      attente.style.visibility = "hidden";
+      return attendreCoupable(650 + Math.random() * 300, jeton);
+    }).then(function () {
+      attente.style.visibility = "";
+      return attendreCoupable(ms - avant + 450, jeton);
+    });
+  }
+
+  /* ---- Écriture d'une ligne : frappe progressive, brouillage rare, rature ----
+     « ~mot ~ » dans un fragment : tapé, puis effacé (l'autocorrection devient visible, 3.3).
+     La frappe garde sa vitesse (13.8). */
   var SIGNES = "#>_/\\|=+*░▒▓01";
-  function ecrireLigne(p, texte, brouille) {
-    if (CALME) { p.textContent = texte; return Promise.resolve(); }
+  function segments(texte) {
+    var out = [], re = /~([^~]+)~/g, m, i = 0;
+    while ((m = re.exec(texte))) {
+      if (m.index > i) out.push({ t: texte.slice(i, m.index) });
+      out.push({ t: m[1], rature: true });
+      i = re.lastIndex;
+    }
+    if (i < texte.length) out.push({ t: texte.slice(i) });
+    return out;
+  }
+  function ecrireLigne(p, texte, brouille, jeton) {
+    var final = texte.replace(/~[^~]+~/g, "");
+    if (CALME) { p.textContent = final; return Promise.resolve(true); }
     return new Promise(function (fini) {
-      var i = 0, pas = texte.length > 90 ? 3 : 2;
-      var tours = brouille ? 14 : 0;
+      var segs = segments(texte), s = 0, i = 0, base = "", pas = texte.length > 90 ? 3 : 2;
+      var tours = brouille ? 14 : 0, efface = false;
       (function avance() {
+        var seg = segs[s];
+        if (jeton && jeton.coupee) {
+          p.textContent = (base + (seg && !seg.rature ? seg.t.slice(0, i) : "")).replace(/\s+$/, "") + "—";
+          return fini(false);
+        }
         if (tours > 0) {
           // Le texte se cherche avant de se poser.
           var faux = "";
-          for (var k = 0; k < Math.min(texte.length, 26); k++) {
-            faux += texte[k] === " " ? " " : SIGNES[Math.floor(Math.random() * SIGNES.length)];
+          for (var k = 0; k < Math.min(final.length, 26); k++) {
+            faux += final[k] === " " ? " " : SIGNES[Math.floor(Math.random() * SIGNES.length)];
           }
           p.textContent = faux;
           tours--;
           setTimeout(avance, 55);
           return;
         }
-        i = Math.min(texte.length, i + pas);
-        p.textContent = texte.slice(0, i);
+        if (!seg) { p.textContent = base; return fini(true); }
+        if (efface) {
+          i = Math.max(0, i - 1);
+          p.textContent = base + seg.t.slice(0, i);
+          if (i === 0) { efface = false; s++; setTimeout(avance, 140); }
+          else setTimeout(avance, 35);
+          return;
+        }
+        i = Math.min(seg.t.length, i + pas);
+        p.textContent = base + seg.t.slice(0, i);
         enBas();
-        if (i < texte.length) setTimeout(avance, 16);
-        else fini();
+        if (i < seg.t.length) { setTimeout(avance, 16); return; }
+        if (seg.rature) { efface = true; setTimeout(avance, 420); return; }
+        base += seg.t; s++; i = 0;
+        setTimeout(avance, 16);
       })();
     });
   }
 
-  /* Ce que la réponse fait à son visage (choix du 12.11.2026). */
+  /* Ce que la réponse fait à son visage (choix du 12.11.2026, lot 5 pour les actes). */
   var HUMEURS = { merci: "joie", bonheur: "joie", amour: "joie",
                   tristesse: "douceur", angoisse: "douceur", detresse: "douceur",
                   insulte: "trouble", porte_echec: "trouble", porte_attente: "trouble",
@@ -444,9 +524,19 @@ body {
                   presentation_doute: "reflexion", presentation_inconnu: "reflexion",
                   presentation_oubli: "discretion", presentation_rien: "discretion",
                   // Le fil de la conversation (choix du 13.11.2026).
-                  reponse_oui: "joie", reponse_libre: "douceur" };
+                  reponse_oui: "joie", reponse_libre: "douceur",
+                  // Lot 5 « Présence ».
+                  acte_rire: "joie", acte_cri: "trouble", acte_desaccord: "reflexion", acte_lecteur: "ecoute",
+                  acte_question_elle: "reflexion", acte_question: "reflexion", acte_pave: "ecoute",
+                  acte_mot: "reflexion", acte_ponctuation: "douceur", acte_emoji: "joie",
+                  elan: "reflexion", differe: "discretion", relance: "reflexion", interrompue: "ecoute",
+                  fait_oubli: "discretion", fait_oubli_rien: "discretion" };
+  // Pendant que le lecteur écrit : ce que le brouillon fait déjà à son visage (rien n'est envoyé).
+  var BROUILLON = { insulte: "trouble", tristesse: "douceur", angoisse: "douceur", detresse: "douceur",
+                    merci: "joie", bonheur: "joie", amour: "joie", discretion: "discretion" };
   function humeur(reponse) {
     var parts = reponse.parts || [];
+    if (reponse.humeur) return reponse.humeur;
     if (parts.some(function (p) { return p.brouille; })) return "trouble";
     if (HUMEURS[reponse.theme]) return HUMEURS[reponse.theme];
     if (paliers && reponse.theme === paliers.sceauTheme) return "discretion";
@@ -455,39 +545,95 @@ body {
   }
   function niveauLecteur() { return paliers && typeof paliers.niveau === "number" ? paliers.niveau : -1; }
 
-  function dire(reponse) {
+  function nouveauTour(theme) {
     var tour = document.createElement("div");
     tour.className = "tour naos";
-    tour.setAttribute("data-theme-naos", reponse.theme);
+    tour.setAttribute("data-theme-naos", theme);
+    fil.appendChild(tour);
+    return tour;
+  }
+  function points(tour) {
     var attente = document.createElement("p");
     attente.className = "attente";
     attente.setAttribute("aria-hidden", "true");
     attente.innerHTML = "<i></i><i></i><i></i>";
     tour.appendChild(attente);
-    fil.appendChild(tour);
     enBas();
+    return attente;
+  }
+
+  function dire(reponse) {
+    var jeton = { coupee: false, sensible: !!reponse.sensible };
+    parole = jeton;
+    // Pendant une détresse, une porte ou un test, on ne coupe pas la parole.
+    envoyer.disabled = !coupable();
+    var tour = nouveauTour(reponse.theme), tours = [tour];
+    var attente = points(tour);
     Scene.parler(true);
     Scene.expression("reflexion");     // pendant les trois points, elle réfléchit
 
-    var longueur = reponse.parts.reduce(function (n, p) { return n + p.texte.length; }, 0);
-    var suite = attendre(500 + Math.min(1400, longueur * 9));
-    reponse.parts.forEach(function (part, idx) {
+    var parts = (reponse.parts || []).filter(Boolean);
+    // Le second message : ce qu'elle ajoute d'elle-même va toujours à part ; sinon, parfois,
+    // la finale ou sa question arrivent un instant après le cœur.
+    var second = -1, i;
+    for (i = 0; i < parts.length; i++) if (parts[i].apres) { second = i; break; }
+    if (second < 0 && !jeton.sensible && parts.length >= 2 && Math.random() < P_DEUX_TEMPS) {
+      for (i = 0; i < parts.length - 1; i++) if (parts[i].morceau === "c") { second = i + 1; break; }
+    }
+    var avantSecond = second < 0 ? parts : parts.slice(0, second);
+    var longueur = avantSecond.reduce(function (n, p) { return n + p.texte.length; }, 0);
+    var suite = hesiter(attente, 500 + Math.min(1400, longueur * 9), jeton);
+    var premier = true;
+    parts.forEach(function (part, idx) {
       // Une archive tient en deux lignes : l'horodatage du journal, puis le mot de NAOS-9.
-      var morceaux = /^#>[^\n]*\n/.test(part.texte) ? part.texte.split("\n") : [part.texte];
+      var morceaux = !part.lien && /^#>[^\n]*\n/.test(part.texte) ? part.texte.split("\n") : [part.texte];
       morceaux.forEach(function (texte, k) {
         suite = suite.then(function () {
-          if (idx === 0 && k === 0) { tour.removeChild(attente); Scene.expression(humeur(reponse)); }
-          var p = document.createElement("p");
-          p.className = classeDe(texte);
-          p.setAttribute("data-fragment", part.id);
-          tour.appendChild(p);
-          return ecrireLigne(p, texte, k === 0 && part.brouille).then(function () {
-            return attendre(k < morceaux.length - 1 ? 160 : 260);
+          if (jeton.coupee) return;
+          var avant = Promise.resolve();
+          if (idx === second && k === 0) {
+            avant = attendreCoupable(300, jeton).then(function () {
+              if (jeton.coupee) return;
+              tour = nouveauTour(reponse.theme);
+              tours.push(tour);
+              attente = points(tour);
+              Scene.expression("reflexion");
+              return attendreCoupable(1200 + Math.random() * 1400, jeton);
+            });
+          }
+          return avant.then(function () {
+            if (jeton.coupee) return;
+            if (attente && attente.parentNode) { attente.parentNode.removeChild(attente); attente = null; }
+            if (premier || (idx === second && k === 0)) { Scene.expression(humeur(reponse)); premier = false; }
+            var p = document.createElement("p"), cible = p;
+            p.className = part.lien ? "ligne journal" : classeDe(texte);
+            p.setAttribute("data-fragment", part.id);
+            if (part.lien) {
+              cible = document.createElement("a");
+              cible.href = part.lien; cible.target = "_blank"; cible.rel = "noopener";
+              p.appendChild(cible);
+            }
+            tour.appendChild(p);
+            return ecrireLigne(cible, texte, k === 0 && part.brouille, jeton).then(function (entier) {
+              if (entier && k === morceaux.length - 1) part.montre = true;
+              return attendreCoupable(k < morceaux.length - 1 ? 160 : 260, jeton);
+            });
           });
         });
       });
     });
-    return suite.then(function () { Scene.parler(false); enBas(); });
+    return suite.then(function () {
+      if (attente && attente.parentNode) attente.parentNode.removeChild(attente);
+      // Coupée avant le premier mot : pas de bulle vide.
+      tours.forEach(function (t) { if (!t.querySelector("p.ligne") && t.parentNode) t.parentNode.removeChild(t); });
+      // Une question coupée avant d'avoir été lue en entier : elle ne l'attend plus.
+      if (jeton.coupee && parts.some(function (p) { return p.question && !p.montre; })) {
+        moteur.annulerQuestion();
+        ecrire(moteur.etat);
+      }
+      if (parole === jeton) parole = null;
+      Scene.parler(false); enBas();
+    });
   }
 
   function montrerLecteur(texte) {
@@ -535,7 +681,8 @@ body {
 
   /* L'écoute élargie (bible 16) : quand aucune clé ne reconnaît le message, un relais
      demande à une IA de choisir un thème, et rien d'autre. La réponse reste un fragment
-     de l'app. Sans adresse de relais, sans réseau ou sans réponse rapide : le moteur seul. */
+     de l'app. Sans adresse de relais, sans réseau ou sans réponse rapide : le moteur seul.
+     Lot 5 : l'oreille locale passe d'abord ; le relais n'est consulté que si elle ne trouve rien. */
   var RELAIS = "https://naos9-relais.presti013.workers.dev/";
   var RELAIS_MS = 3500;
   function demanderTheme(texte) {
@@ -547,57 +694,151 @@ body {
     return fetch(RELAIS, { method: "POST", headers: { "Content-Type": "text/plain" }, body: texte.slice(0, 300),
                            signal: arret ? arret.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) { clearTimeout(minuterie); return j && typeof j.theme === "string" ? moteur.cleDe(j.theme) : null; })
+      .then(function (j) {
+        clearTimeout(minuterie);
+        return j && typeof j.theme === "string" && moteur.cleDe(j.theme) ? j.theme : null;
+      })
       .catch(function () { clearTimeout(minuterie); return null; });
   }
-  function traiter(texte) {
+  function traiter(texte, meta) {
+    var enTest = !!(paliers && paliers.mode === "test");
     // Le lecteur se présente : avant les portes et avant le relais, jamais au milieu d'un test (choix du 13.11.2026).
     // Ce qui touche au prénom ne quitte donc jamais l'appareil.
-    var pres = moteur.presentation(texte, !!(paliers && paliers.mode === "test"));
+    var pres = moteur.presentation(texte, enTest);
     if (pres) { ecrire(moteur.etat); return Promise.resolve(dire(pres)); }
-    if (moteur.chercherPrenom(texte)) return Promise.resolve(traiterLocal(texte));   // prénom gardé sans un mot (détresse)
-    return demanderTheme(texte).then(function (cle) {
-      moteur.viaRelais = !!cle;                    // ouverture « relais » : le lecteur n'a pas dit les mots du thème
-      var fin = function () { moteur.viaRelais = false; };
-      return Promise.resolve(traiterLocal(cle || texte)).then(fin, function (e) { fin(); throw e; });
+    if (moteur.chercherPrenom(texte)) return Promise.resolve(traiterLocal(texte, meta));   // prénom gardé sans un mot (détresse)
+    // « Oublie ce que je t'ai dit » (lot 5).
+    var oubli = enTest ? null : moteur.oubliDemande(texte);
+    if (oubli) { ecrire(moteur.etat); return Promise.resolve(dire(oubli)); }
+    // Ce que le lecteur confie (métier, lieu, animal, lecture, instrument) : gardé sans un mot, et ce
+    // message-là ne part jamais vers le relais.
+    var confie = enTest ? [] : moteur.capterFaits(texte);
+    // L'oreille locale d'abord (lot 5), hors porte et hors test.
+    var proche = (!paliers || paliers.mode === "repos") ? moteur.ecouteLocale(texte) : null;
+    if (proche || confie.length) return Promise.resolve(traiterLocal(texte, meta, proche));
+    return demanderTheme(texte).then(function (theme) {
+      return Promise.resolve(traiterLocal(texte, meta, theme));
     });
   }
 
-  function traiterLocal(texte) {
-    var attente = paliers ? paliers.intercepter(texte) : null;
+  function traiterLocal(texte, meta, themeChoisi) {
+    // Un thème choisi par l'oreille ou par le relais passe par les portes comme si le lecteur avait tapé sa clé :
+    // un thème scellé mène à sa porte, pas à sa réponse (bible 16.1).
+    var cle = themeChoisi ? moteur.cleDe(themeChoisi) : null;
+    var attente = paliers ? paliers.intercepter(cle || texte) : null;
     if (!attente) {
       // Sans chiffrement disponible, une réponse scellée reste fermée.
-      var theme = moteur.trouverTheme(texte);
-      var reponse = (!paliers && moteur.estScelle(theme)) ? moteur.ligne("porte_loin") : moteur.repondre(texte);
+      var theme = themeChoisi || moteur.trouverTheme(texte);
+      var options = { geste: meta && meta.geste, coupee: !!(meta && meta.coupee) };
+      if (themeChoisi) { options.theme = themeChoisi; options.viaRelais = true; }
+      var reponse = (!paliers && moteur.estScelle(theme)) ? moteur.ligne("porte_loin") : moteur.repondre(texte, options);
       ecrire(moteur.etat);
       return dire(reponse);
     }
     return attente.then(function (res) {
       ecrire(moteur.etat);
       var suite = Promise.resolve();
-      res.dire.forEach(function (r) { suite = suite.then(function () { return dire(r); }); });
-      return suite.then(function () { if (res.qcm) montrerQcm(res.qcm); });
+      // Coupée pendant une réponse en plusieurs messages : les suivants ne viennent pas.
+      res.dire.forEach(function (r) { suite = suite.then(function () { if (!enAttente) return dire(r); }); });
+      return suite.then(function () { if (res.qcm && !enAttente) montrerQcm(res.qcm); });
     });
   }
 
-  function envoyerTexte(texte, affiche) {
-    montrerLecteur(affiche || texte);
+  /* ---- Le geste du lecteur (lot 5) : le temps d'écrire, les effacements, la pause avant l'envoi.
+     On compte des lettres et des millisecondes ; ce qui est effacé n'est jamais lu ni gardé. */
+  var geste = null, longueurAvant = 0;
+  function noterGeste(ev) {
+    var maintenant = Date.now(), v = champ.value;
+    if (!geste) { if (!v) return; geste = { debut: maintenant, max: 0, effacements: 0, vide: false, dernier: maintenant }; }
+    if (v.length > geste.max) geste.max = v.length;
+    if ((ev && ev.inputType && /^delete/.test(ev.inputType)) || v.length < longueurAvant) geste.effacements++;
+    if (!v.length && geste.max >= 8) geste.vide = true;
+    longueurAvant = v.length;
+    geste.dernier = maintenant;
+  }
+  function prendreGeste(texte) {
+    var g = geste, maintenant = Date.now();
+    geste = null; longueurAvant = 0;
+    if (!g) return null;
+    return { duree: maintenant - g.debut, efface: Math.max(0, g.max - texte.length), effacements: g.effacements,
+             vide: g.vide, pause: maintenant - g.dernier };
+  }
+
+  /* ---- Elle parle quand tu te tais (lot 5) : une minute environ de silence, deux fois par visite au plus. */
+  var relanceMinuterie = null;
+  function armerRelance() {
+    clearTimeout(relanceMinuterie);
+    relanceMinuterie = setTimeout(tenterRelance, 55000 + Math.random() * 30000);
+  }
+  function tenterRelance() {
+    var ouvert = !menu.hidden || document.querySelector(".installer.ouvert");
+    if (occupe || champ.value.trim() || document.hidden || ouvert || (paliers && paliers.mode !== "repos")) return armerRelance();
+    var r = moteur.relancer();
+    if (!r) return;
+    ecrire(moteur.etat);
+    verrouiller(true);
+    dire(r).then(finParole, finParole);
+  }
+
+  /* Après chaque réponse : déverrouiller, puis traiter le message qui lui a coupé la parole, s'il y en a un. */
+  function finParole(erreur) {
+    if (erreur && erreur.stack && window.console) console.error(erreur);   // une panne ne doit jamais passer inaperçue
+    verrouiller(false);
+    Scene.lecture(niveauLecteur(), false);
+    if (enAttente) {
+      var x = enAttente; enAttente = null;
+      lancer(x.texte, x.meta);
+      return;
+    }
+    armerRelance();
+  }
+  function lancer(texte, meta) {
     Scene.ecouter(false);
     Scene.onde();                              // une onde monte du sol vers elle
     verrouiller(true);
-    function fin() { verrouiller(false); Scene.lecture(niveauLecteur(), false); }
-    traiter(texte).then(fin, fin);
+    traiter(texte, meta).then(finParole, finParole);
   }
-  champ.addEventListener("input", function () { Scene.ecouter(champ.value.trim().length > 0); });
+  function envoyerTexte(texte, affiche) {
+    montrerLecteur(affiche || texte);
+    lancer(texte, {});
+  }
+
+  var brouillonMinuterie = null, dernierBrouillon = null;
+  champ.addEventListener("input", function (ev) {
+    Scene.ecouter(champ.value.trim().length > 0);
+    noterGeste(ev);
+    armerRelance();
+    // Elle lit le brouillon sans rien envoyer : son visage réagit avant l'envoi.
+    clearTimeout(brouillonMinuterie);
+    brouillonMinuterie = setTimeout(function () {
+      var v = champ.value.trim();
+      if (occupe || v.length < 3) { dernierBrouillon = null; return; }
+      var th = moteur.trouverTheme(v);
+      var ex = BROUILLON[th] || (moteur.estScelle(th) ? "discretion" : null);
+      if (ex && ex !== dernierBrouillon) Scene.expression(ex);
+      dernierBrouillon = ex;
+    }, 250);
+  });
   champ.addEventListener("blur", function () { Scene.ecouter(false); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) armerRelance(); });
 
   formulaire.addEventListener("submit", function (ev) {
     ev.preventDefault();
     var texte = champ.value.trim();
-    if (!texte || occupe) return;
+    if (!texte) return;
+    if (occupe) {
+      // Lui couper la parole : sa ligne s'arrête, ton message passe ensuite.
+      if (!coupable() || enAttente) return;
+      enAttente = { texte: texte, meta: { geste: prendreGeste(texte), coupee: true } };
+      parole.coupee = true;
+      champ.value = "";
+      montrerLecteur(texte);
+      return;
+    }
     champ.value = "";
     Array.prototype.forEach.call(fil.querySelectorAll(".choix button"), function (x) { x.disabled = true; });
-    envoyerTexte(texte);
+    montrerLecteur(texte);
+    lancer(texte, { geste: prendreGeste(texte) });
   });
 
   /* ---- Menu : installation et purge ---------------------------------- */
@@ -707,7 +948,9 @@ body {
         if (t[m]) t[m] = t[m].filter(function (x) { return !dejaLu.test(x.id); });
       });
     });
-    moteur = new NaosEngine.Engine(window.NAOS_DATA, null, { sansBrouillage: CALME });
+    moteur = new NaosEngine.Engine(window.NAOS_DATA, null, { sansBrouillage: CALME, plus: window.NAOS_PLUS, niveau: niveauLecteur });
+    enAttente = null; clearTimeout(relanceMinuterie);
+    carnetFeuille.classList.remove("ouvert");
     paliers = creerPaliers();
     fil.textContent = "";
     menu.hidden = true;
@@ -716,6 +959,75 @@ body {
     purger.textContent = "Purger la mémoire";
     ouvrir();
   });
+
+  /* ---- Carnet (lot 5) : ce qu'elle garde de toi, lisible et effaçable ---- */
+  var UI = (window.NAOS_PLUS && window.NAOS_PLUS.ui) || {};
+  var carnetFeuille = document.getElementById("carnet");
+  var carnetLignes = document.getElementById("carnet-lignes");
+  function gabarit(cle, vars, secours) {
+    var t = UI[cle] || secours || "";
+    return t.replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] !== undefined && vars[k] !== null ? vars[k] : ""; });
+  }
+  if (UI.viePrivee) document.getElementById("vie-privee").textContent = UI.viePrivee;
+  if (UI.installNote) document.getElementById("note-installer").textContent = UI.installNote;
+  if (UI.carnetNote) document.getElementById("carnet-note").textContent = UI.carnetNote;
+  if (UI.carnetTitre) document.getElementById("carnet-titre").textContent = UI.carnetTitre;
+  if (UI.boutonCarnet) document.getElementById("ouvrir-carnet").textContent = UI.boutonCarnet;
+  function ligneCarnet(texte, effacer) {
+    var d = document.createElement("div");
+    d.className = "carnet-ligne";
+    var p = document.createElement("p");
+    p.textContent = texte;
+    d.appendChild(p);
+    if (effacer) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = gabarit("effacer", null, "effacer");
+      b.setAttribute("aria-label", b.textContent + " : " + texte);
+      b.addEventListener("click", function () { effacer(); ecrire(moteur.etat); remplirCarnet(); });
+      d.appendChild(b);
+    }
+    carnetLignes.appendChild(d);
+  }
+  function remplirCarnet() {
+    var c = moteur.carnet(), rien = true;
+    carnetLignes.textContent = "";
+    if (c.prenom) { rien = false; ligneCarnet(gabarit("prenom", { v: c.prenom }, "#> prénom : {v}"), function () { moteur.oublierCarnet("prenom"); }); }
+    c.faits.forEach(function (f) {
+      rien = false;
+      ligneCarnet(gabarit(f.type, { v: f.texte }, "#> " + f.type + " : {v}"), function () { moteur.oublierCarnet("fait", f.type); });
+    });
+    c.reponses.forEach(function (r) {
+      rien = false;
+      ligneCarnet(gabarit("reponse", { q: r.q, v: r.r }), function () { moteur.oublierCarnet("reponse", r.i); });
+    });
+    c.donneesFils.forEach(function (d) {
+      rien = false;
+      var t = d.garde === "mot" ? gabarit("motPoeme", { v: d.texte }) : gabarit("reponseFil", { q: d.nom, v: d.texte });
+      ligneCarnet(t, function () { moteur.oublierCarnet("fil", d.fil); });
+    });
+    if (c.sujets.length) { rien = false; ligneCarnet(gabarit("sujets", { v: c.sujets.join(", ") }), function () { moteur.oublierCarnet("sujets"); }); }
+    if (c.dettes.length) ligneCarnet(gabarit("dettes", { v: c.dettes.join(", ") }), function () { moteur.oublierCarnet("dettes"); });
+    if (c.fils.length) ligneCarnet(gabarit("fils", { v: c.fils.map(function (f) { return f.nom + " " + Math.min(f.etape, f.sur) + "/" + f.sur; }).join(" · ") }));
+    if (rien) ligneCarnet(gabarit("carnetVide", null, "#> rien de toi pour l’instant."));
+    ligneCarnet(gabarit("humeur", { c: c.confiance.toFixed(2), t: c.trouble.toFixed(2) }));
+    ligneCarnet(gabarit("visites", { v: c.visites, e: c.tours }));
+    ligneCarnet(gabarit("carnetGeste"));
+  }
+  function fermerCarnet() {
+    carnetFeuille.classList.remove("ouvert");
+    boutonMenu.focus();
+  }
+  document.getElementById("ouvrir-carnet").addEventListener("click", function () {
+    menu.hidden = true; boutonMenu.setAttribute("aria-expanded", "false");
+    remplirCarnet();
+    carnetFeuille.classList.add("ouvert");
+    carnetFeuille.querySelector(".installer-feuille").scrollTop = 0;
+    document.getElementById("carnet-fermer").focus({ preventScroll: true });
+  });
+  document.getElementById("carnet-fermer").addEventListener("click", fermerCarnet);
+  carnetFeuille.addEventListener("click", function (ev) { if (ev.target === carnetFeuille) fermerCarnet(); });
+  document.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && carnetFeuille.classList.contains("ouvert")) fermerCarnet(); });
 
   /* ---- Scène : la présence ------------------------------------------- */
   /* Choix du 12.11.2026, d'après l'image de l'auteur. Discrète au repos, tout
@@ -1340,7 +1652,8 @@ body {
     Scene.lecture(niveauLecteur(), true);
     var accueil = moteur.accueillir(Date.now());
     ecrire(moteur.etat);
-    dire(accueil).then(function () { verrouiller(false); });
+    // finParole traite aussi le message qui a coupé l'accueil.
+    dire(accueil).then(finParole, finParole);
   }
   (paliers ? paliers.reprendre() : Promise.resolve()).then(ouvrir, ouvrir);
 
