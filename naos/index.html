@@ -104,6 +104,13 @@ body {
   width: 44px; height: 44px; cursor: pointer; /* 44 px : cible tactile minimale */
 }
 .bouton-menu:hover { color: var(--or); border-color: var(--or-sourd); }
+.boutons-entete { display: flex; gap: 8px; align-items: flex-start; }
+.bouton-voix { display: inline-flex; align-items: center; justify-content: center; }
+.bouton-voix[hidden] { display: none; }
+.bouton-voix .ondes { display: none; }
+.bouton-voix.actif { color: var(--or); border-color: var(--or-sourd); }
+.bouton-voix.actif .ondes { display: inline; }
+.bouton-voix.actif .muet { display: none; }
 
 /* ---- Menu ----------------------------------------------------------- */
 .menu {
@@ -291,7 +298,16 @@ body {
       <p class="canal">canal non répertorié</p>
       <p class="invite-install" id="invite-install">Pour l'installer sur Android ou iPhone, touche les trois points <b aria-hidden="true">⋯</b> en haut à droite.</p>
     </div>
-    <button class="bouton-menu" id="bouton-menu" type="button" aria-expanded="false" aria-controls="menu" aria-label="Ouvrir le menu">⋯</button>
+    <div class="boutons-entete">
+      <button class="bouton-menu bouton-voix" id="bouton-voix" type="button" aria-pressed="false" aria-label="Entendre la voix de NAOS-9" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
+          <g class="ondes"><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></g>
+          <g class="muet"><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></g>
+        </svg>
+      </button>
+      <button class="bouton-menu" id="bouton-menu" type="button" aria-expanded="false" aria-controls="menu" aria-label="Ouvrir le menu">⋯</button>
+    </div>
   </div>
   <div class="menu" id="menu" hidden>
     <button type="button" id="garder">Installer sur mon smartphone</button>
@@ -471,6 +487,83 @@ body {
     });
   }
 
+  /* ---- La voix : la synthèse du téléphone (rien à télécharger). Choisie au départ, coupable à tout moment.
+     Elle ne dit que ses paroles : ni les lignes « #> », ni les ratures, ni les notes entre crochets ;
+     un glitch devient un bruit bref, fabriqué par le navigateur (choix du 1.12.2026). ---- */
+  var Voix = (function () {
+    var CLE_VOIX = "naos9.voix.v1";
+    var dispo = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
+    var choix = null, voix = null, debloquee = false, audio = null;
+    try { choix = localStorage.getItem(CLE_VOIX); } catch (e) {}
+    function trouverVoix() {
+      var toutes = speechSynthesis.getVoices().filter(function (v) { return /^fr/i.test(v.lang); });
+      var femme = /am[ée]lie|aur[ée]lie|audrey|marie|julie|l[ée]a|c[ée]line|denise|hortense|virginie|elsa|claire|[ée]lo[iï]se|vivienne|female|femme/i;
+      voix = toutes.filter(function (v) { return femme.test(v.name); }).sort(function (a, b) { return (b.localService ? 1 : 0) - (a.localService ? 1 : 0); })[0]
+          || toutes.filter(function (v) { return /fr[-_]FR/i.test(v.lang); })[0] || toutes[0] || null;
+    }
+    if (dispo) {
+      try { trouverVoix(); } catch (e) {}
+      if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", trouverVoix);
+    }
+    function active() { return dispo && choix === "voix"; }
+    function memoriser(v) {
+      choix = v;
+      try { if (v) localStorage.setItem(CLE_VOIX, v); else localStorage.removeItem(CLE_VOIX); } catch (e) {}
+    }
+    // Les navigateurs ne laissent parler qu'après un geste du lecteur : on « déverrouille » au premier toucher.
+    function debloquer() {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!audio && AC) audio = new AC();
+        if (audio && audio.state === "suspended") audio.resume();
+      } catch (e) {}
+      if (!dispo || debloquee) return;
+      try { var u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); debloquee = true; } catch (e) {}
+    }
+    function aDire(texte) {
+      if (/^\s*#>/.test(texte)) return "";
+      return texte.replace(/~[^~]*~/g, "").replace(/\[[^\]]*\]/g, "")
+        .replace(/NAOS-9/g, "Naos neuf").replace(/CT[- ]Corp/g, "C.T. Corp")
+        .replace(/[«»"]/g, "").replace(/\s*—\s*/g, ", ").replace(/\s+/g, " ").trim();
+    }
+    function dire(texte) {
+      if (!active()) return;
+      var t = aDire(texte);
+      if (!t) return;
+      try {
+        var u = new SpeechSynthesisUtterance(t);
+        u.lang = voix ? voix.lang : "fr-FR";
+        if (voix) u.voice = voix;
+        u.rate = 0.96; u.pitch = 0.92;            // un peu plus lente et plus grave que la voix par défaut
+        speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+    function taire() { if (dispo) try { speechSynthesis.cancel(); } catch (e) {} }
+    // Un glitch : un grésillement bref ; la saturation : un crépitement plus long et plus rude.
+    function bruit(genre) {
+      if (!active() || !audio) return;
+      try {
+        var sat = genre === "saturation", dur = sat ? 0.9 : 0.22, sr = audio.sampleRate, n = Math.floor(sr * dur);
+        var tampon = audio.createBuffer(1, n, sr), d = tampon.getChannelData(0), cran = 0, v = 0;
+        for (var i = 0; i < n; i++) {
+          if (i >= cran) {
+            cran = i + Math.floor(sr * (sat ? 0.004 + Math.random() * 0.02 : 0.002 + Math.random() * 0.01));
+            v = Math.random() < 0.55 ? Math.random() * 2 - 1 : 0;
+          }
+          d[i] = v * (0.6 + 0.4 * Math.random()) * (1 - i / n);
+        }
+        var src = audio.createBufferSource(), filtre = audio.createBiquadFilter(), gain = audio.createGain();
+        filtre.type = "bandpass"; filtre.frequency.value = sat ? 900 : 2400; filtre.Q.value = 0.8;
+        gain.gain.value = sat ? 0.22 : 0.12;
+        src.buffer = tampon; src.connect(filtre); filtre.connect(gain); gain.connect(audio.destination); src.start();
+      } catch (e) {}
+    }
+    return { dispo: dispo, choix: function () { return choix; }, active: active, memoriser: memoriser,
+             debloquer: debloquer, dire: dire, taire: taire, bruit: bruit };
+  })();
+  document.addEventListener("pointerdown", function () { Voix.debloquer(); }, { passive: true });
+  document.addEventListener("keydown", function () { Voix.debloquer(); });
+
   /* ---- Écriture d'une ligne : frappe progressive, brouillage rare, rature ----
      « ~mot ~ » dans un fragment : tapé, puis effacé (l'autocorrection devient visible, 3.3).
      La frappe garde sa vitesse (13.8). */
@@ -629,6 +722,8 @@ body {
               p.appendChild(cible);
             }
             tour.appendChild(p);
+            if (k === 0 && part.brouille) Voix.bruit("glitch");
+            if (!part.lien) Voix.dire(texte);
             return ecrireLigne(cible, texte, k === 0 && part.brouille, jeton).then(function (entier) {
               if (entier && k === morceaux.length - 1) part.montre = true;
               return attendreCoupable(k < morceaux.length - 1 ? 160 : 260, jeton);
@@ -822,6 +917,7 @@ body {
     try { Scene.echanges(moteur.ext().visite.tours); } catch (e) {}
   }
   function lancer(texte, meta) {
+    Voix.taire();                              // le lecteur parle : elle se tait
     Scene.ecouter(false);
     Scene.onde();                              // une onde monte du sol vers elle
     verrouiller(true);
@@ -860,6 +956,7 @@ body {
       if (!coupable() || enAttente) return;
       enAttente = { texte: texte, meta: { geste: prendreGeste(texte), coupee: true } };
       parole.coupee = true;
+      Voix.taire();
       champ.value = "";
       montrerLecteur(texte);
       return;
@@ -968,6 +1065,7 @@ body {
     }
     effacer();
     try { localStorage.removeItem(CLE_PALIERS); } catch (e) {}
+    Voix.taire(); Voix.memoriser(null); majBoutonVoix();   // le choix de la voix s'oublie aussi
     var dejaLu = /\.p\d\d\.[ocf]\.\d\d$/;   // fragments venus d'une couche ouverte
     Object.keys(window.NAOS_DATA.themes).forEach(function (id) {   // referme les réponses scellées
       var t = window.NAOS_DATA.themes[id];
@@ -2439,7 +2537,7 @@ body {
       return;
     }
     if (ev.type !== "pointerup" || d.bouge || duree > TOUCHE_MS) return;
-    if (Scene.toucher(d.x0, d.y0) === "saturation") reagirToucher("saturation");
+    if (Scene.toucher(d.x0, d.y0) === "saturation") { Voix.bruit("saturation"); reagirToucher("saturation"); }
   }
   scene.addEventListener("pointerup", lacher);
   // Secouer le téléphone : la tête passe à l'étape suivante. Sur iPhone, l'autorisation est demandée au premier toucher de la présence.
@@ -2477,14 +2575,58 @@ body {
   document.addEventListener("pointerdown", function (ev) { Scene.suivre(ev.clientX, ev.clientY); }, { passive: true });
   scene.addEventListener("pointercancel", lacher);
 
+  /* ---- La voix : le choix au départ (une question en personnage, deux boutons), le haut-parleur ---- */
+  var boutonVoix = document.getElementById("bouton-voix");
+  function majBoutonVoix() {
+    if (!Voix.dispo) { boutonVoix.hidden = true; return; }
+    boutonVoix.hidden = false;
+    var on = Voix.active();
+    boutonVoix.classList.toggle("actif", on);
+    boutonVoix.setAttribute("aria-pressed", String(on));
+    boutonVoix.setAttribute("aria-label", on ? "Couper la voix de NAOS-9" : "Entendre la voix de NAOS-9");
+  }
+  function choisirVoix(v, bouton) {
+    Voix.debloquer();
+    if (v !== "voix") Voix.taire();
+    Voix.memoriser(v);
+    majBoutonVoix();
+    Array.prototype.forEach.call(fil.querySelectorAll(".choix-voix button"), function (x) { x.disabled = true; });
+    if (!bouton) return;
+    bouton.classList.add("choisi");
+    var cle = v === "voix" ? "voixOuiReponse" : "voixNonReponse";
+    if (UI[cle] && !occupe) {
+      verrouiller(true);
+      dire({ theme: "voix", humeur: v === "voix" ? "joie" : "douceur", parts: [{ id: "ui." + cle, texte: UI[cle], morceau: "c" }] }).then(finParole, finParole);
+    }
+  }
+  function demanderVoix() {
+    if (!Voix.dispo || Voix.choix() || !UI.voixQuestion) return Promise.resolve();
+    return dire({ theme: "voix", humeur: "ecoute", parts: [{ id: "ui.voixQuestion", texte: UI.voixQuestion.replace(/\\n/g, "\n"), morceau: "c" }] }).then(function () {
+      var tours = fil.querySelectorAll(".tour.naos"), tour = tours[tours.length - 1];
+      if (!tour || Voix.choix()) return;
+      var liste = document.createElement("div");
+      liste.className = "choix choix-voix";
+      [["voix", UI.voixOui || "Écoute-moi"], ["ecrit", UI.voixNon || "Lis-moi"]].forEach(function (o) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = o[1];
+        b.addEventListener("click", function () { if (!b.disabled) choisirVoix(o[0], b); });
+        liste.appendChild(b);
+      });
+      tour.appendChild(liste);
+      enBas();
+    });
+  }
+  boutonVoix.addEventListener("click", function () { choisirVoix(Voix.active() ? "ecrit" : "voix", null); });
+  majBoutonVoix();
+
   /* ---- Ouverture ------------------------------------------------------ */
   function ouvrir() {
     verrouiller(true);
     Scene.lecture(niveauLecteur(), true);
     var accueil = moteur.accueillir(Date.now());
     ecrire(moteur.etat);
-    // finParole traite aussi le message qui a coupé l'accueil.
-    dire(accueil).then(finParole, finParole);
+    // finParole traite aussi le message qui a coupé l'accueil. Ensuite, la première fois : voix ou lettres ?
+    dire(accueil).then(function () { return enAttente ? null : demanderVoix(); }).then(finParole, finParole);
   }
   (paliers ? paliers.reprendre() : Promise.resolve()).then(ouvrir, ouvrir);
 
