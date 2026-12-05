@@ -13,23 +13,56 @@
   #game { position: absolute; inset: 0; margin: auto; aspect-ratio: 16 / 9;
     width: min(100vw, calc(100vh * 16 / 9)); height: auto; max-height: 100vh; background: #000; }
   #screen { width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; cursor: crosshair; }
-  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(5, 3, 10, .88); text-align: center; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+    background: radial-gradient(ellipse at 50% 40%, rgba(46, 18, 72, .84), rgba(5, 3, 10, .96) 72%); animation: fadeIn .45s ease-out; }
+  .overlay::after { content: ''; position: absolute; inset: 0; pointer-events: none; /* lignes de balayage */
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .2) 0 1px, transparent 1px 3px); }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes glow { 50% { text-shadow: 0 0 30px rgba(232, 176, 74, .75), 0 0 2px #000; } }
+  /* Panneaux encadrés, coins dorés */
+  .overlay .split > div, .overlay > div:not(.split) { position: relative; z-index: 1; padding: 1.1em 1.6em;
+    background: linear-gradient(180deg, rgba(22, 10, 36, .72), rgba(8, 4, 14, .62)); border: 1px solid rgba(232, 176, 74, .22); }
+  .overlay .split > div::before, .overlay > div:not(.split)::before,
+  .overlay .split > div::after, .overlay > div:not(.split)::after { content: ''; position: absolute; width: 16px; height: 16px; border: 0 solid #e8b04a; }
+  .overlay .split > div::before, .overlay > div:not(.split)::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; }
+  .overlay .split > div::after, .overlay > div:not(.split)::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; }
   .hidden { display: none !important; }
-  .overlay h1 { font-size: clamp(18px, 3.4vw, 40px); letter-spacing: .12em; margin: .2em 0; color: #e8b04a; }
+  .overlay h1 { font-size: clamp(18px, 3.4vw, 40px); letter-spacing: .16em; margin: .2em 0; color: #e8b04a;
+    font-family: Georgia, "Times New Roman", serif; font-weight: normal; text-shadow: 0 0 18px rgba(232, 176, 74, .45), 0 0 2px #000; }
+  .overlay h1::before { content: ''; display: block; width: 1.2em; height: 1.2em; margin: 0 0 .3em;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4a12 12 0 1 1-10.4 6' fill='none' stroke='%23e8b04a' stroke-width='2.5'/%3E%3Cpath d='M16 10a6 6 0 1 1-5.2 3' fill='none' stroke='%23e8b04a' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .overlay > div:not(.split) h1::before { margin: 0 auto .3em; }
+  .overlay h1.red::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4a12 12 0 1 1-10.4 6' fill='none' stroke='%23ff4a4a' stroke-width='2.5'/%3E%3Cpath d='M16 10a6 6 0 1 1-5.2 3' fill='none' stroke='%23ff4a4a' stroke-width='2'/%3E%3C/svg%3E"); }
+  #title h1 { animation: glow 4s ease-in-out infinite; }
   .overlay p { margin: .4em 0; font-size: clamp(11px, 1.4vw, 16px); }
-  .btn { display: inline-block; margin-top: 1em; padding: .6em 1.4em; border: 1px solid #e8b04a; color: #e8b04a;
-    background: transparent; font: inherit; letter-spacing: .1em; cursor: pointer; }
+  .btn { display: inline-block; margin-top: 1em; padding: .65em 1.8em; border: 1px solid #e8b04a; color: #e8b04a;
+    background: linear-gradient(180deg, rgba(232, 176, 74, .16), rgba(232, 176, 74, .03)); font: inherit; letter-spacing: .12em; cursor: pointer;
+    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); transition: background .2s, color .2s; }
+  .btn::before { content: '▸ '; }
   .btn:hover, .btn:focus { background: #e8b04a; color: #120a1e; outline: none; }
   .split { display: flex; gap: 3%; align-items: center; justify-content: center; width: 92%; height: 90%; text-align: left; }
-  .split img { height: 100%; max-width: 42%; object-fit: contain; box-shadow: 0 0 30px rgba(180, 77, 255, .35); }
-  .date { color: #b44dff; letter-spacing: .08em; }
+  .split img { position: relative; z-index: 1; height: 100%; max-width: 42%; object-fit: contain; box-sizing: border-box; padding: 4px;
+    background: #0b0614; border: 1px solid rgba(232, 176, 74, .55); box-shadow: 0 0 34px rgba(180, 77, 255, .4); }
+  .date { color: #b44dff; letter-spacing: .2em; text-transform: uppercase; font-size: clamp(9px, 1.15vw, 14px) !important; }
   .intro { color: #cfc6dd; max-width: 34em; line-height: 1.45; }
   .keys { list-style: none; padding: 0; margin: .8em 0; font-size: clamp(10px, 1.2vw, 14px); color: #9be7ff; line-height: 1.6; }
+  .keys li { border-top: 1px solid rgba(155, 231, 255, .12); padding: .1em 0; }
+  .musicCredit { color: #c9b9e0; font-size: clamp(9px, 1.1vw, 13px) !important; margin-top: .9em !important; }
+  .musicCredit a { color: #e8b04a; }
+  .musicCredit.off { opacity: .45; text-decoration: line-through; }
+  /* Lecteur SoundCloud : caché hors écran ; montré seulement si le navigateur refuse la lecture automatique */
+  #musicBox { position: absolute; z-index: 20; top: 8px; left: -3000px; width: min(92%, 420px); transform: translateX(-50%); opacity: 0;
+    pointer-events: none; background: #0b0614; border: 1px solid #e8b04a; padding: 6px 8px 8px; box-sizing: border-box; color: #e8b04a; }
+  #musicBox.shown { left: 50%; opacity: 1; pointer-events: auto; }
+  #musicBox p { margin: 0 30px 4px 2px; font-size: 13px; }
+  #musicBox button { position: absolute; top: 2px; right: 4px; background: none; border: 0; color: #e8b04a; font-size: 16px; cursor: pointer; }
+  #musicBox iframe { display: block; width: 100%; height: 120px; border: 0; }
   .stats { white-space: pre-line; color: #e9e4f2; line-height: 1.6; }
   .red { color: #ff4a4a !important; }
   #naos { position: absolute; left: 2%; bottom: 23%; right: 30%; color: #c77dff; pointer-events: none;
-    font-size: clamp(10px, 1.45vw, 17px); text-shadow: 0 0 6px #000, 0 0 2px #000; white-space: pre-line; }
+    font-size: clamp(10px, 1.45vw, 17px); text-shadow: 0 0 6px #000, 0 0 2px #000; white-space: pre-line;
+    background: linear-gradient(90deg, rgba(24, 8, 40, .8), rgba(24, 8, 40, 0)); border-left: 2px solid #b44dff; padding: .3em .8em; }
+  #naos:empty { display: none; }
 
   /* ===== TABLEAU AGRANDI (illustration du roman accrochée au mur) ===== */
   #art .split img { box-shadow: 0 0 0 4px #6b4a1e, 0 0 0 7px #e8b04a, 0 0 40px rgba(232, 176, 74, .35); }
@@ -56,6 +89,8 @@
   #bFreeze { right: 3%; bottom: calc(20% + 104px); width: 66px; height: 66px; border-color: #9be7ff; color: #9be7ff; }
   #bWeapon { right: calc(3% + 104px); bottom: calc(12% + 80px); width: 58px; height: 58px; }
   #bPause { left: 50%; top: 9%; transform: translateX(-50%); width: 40px; height: 40px; border-radius: 8px; }
+  #bMusic { left: calc(50% + 30px); top: 9%; width: 40px; height: 40px; border-radius: 8px; font-size: 18px; }
+  #bMusic.muted { opacity: .45; text-decoration: line-through; }
 
   /* ===== « Tourne ton téléphone » : écran tactile tenu en portrait ===== */
   #rotate { position: fixed; inset: 0; display: none; z-index: 10; flex-direction: column; gap: 1em; padding: 2em;
@@ -82,6 +117,7 @@
         <p class="intro" data-txt="intro"></p>
         <ul class="keys" data-list="controls"></ul>
         <button class="btn" id="startBtn" type="button" data-txt="start"></button>
+        <p class="musicCredit"><span></span> · <a target="_blank" rel="noopener" data-txt="musicLink"></a></p>
       </div>
     </div>
   </section>
@@ -92,6 +128,7 @@
       <h1 data-txt="paused"></h1>
       <ul class="keys" data-list="controls"></ul>
       <button class="btn" id="resumeBtn" type="button" data-txt="resume"></button>
+      <p class="musicCredit"><span></span> · <a target="_blank" rel="noopener" data-txt="musicLink"></a></p>
     </div>
   </section>
 
@@ -114,6 +151,7 @@
         <p class="intro" data-txt="winLine"></p>
         <p class="stats" id="winStats"></p>
         <button class="btn" id="againBtn" type="button" data-txt="again"></button>
+        <p class="musicCredit"><span></span> · <a target="_blank" rel="noopener" data-txt="musicLink"></a></p>
       </div>
     </div>
   </section>
@@ -140,6 +178,7 @@
     <button class="tbtn" id="bFreeze" type="button" data-txt="tFreeze"></button>
     <button class="tbtn" id="bWeapon" type="button" data-txt="tWeapon"></button>
     <button class="tbtn" id="bPause" type="button" data-txt="tPause"></button>
+    <button class="tbtn" id="bMusic" type="button" data-txt="tMusic" aria-label="Musique"></button>
   </div>
 </div>
 
@@ -185,13 +224,19 @@ const TXT = {
     'Les compressés ne sont pas tes ennemis : le pistolet EM les libère.',
   controls: ['ZQSD / WASD : se déplacer · Maj : courir', 'Souris ou ← → : tourner',
     'Clic ou X : tirer · 1 / 2 : changer d\'arme', 'E ou Espace : ouvrir, parler, regarder un tableau',
-    'F : Freeze (NAOS-9) · M : son · Échap : pause'],
+    'F : Freeze (NAOS-9) · M : musique · N : sons · Échap : pause'],
   controlsTouch: ['Pouce gauche : se déplacer (à fond : courir)', 'Pouce droit : viser (tourner, lever / baisser le regard)',
-    'TIR · FREEZE (NAOS-9) · ARME : changer d\'arme', 'OUVRIR : portes, Tadeusz, tableaux'],
+    'TIR · FREEZE (NAOS-9) · ARME : changer d\'arme', 'OUVRIR : portes, Tadeusz, tableaux · ♪ : musique'],
   // Écran tactile
   tFire: 'TIR', tUse: 'OUVRIR', tFreeze: 'FREEZE', tWeapon: 'ARME', tPause: 'II',
   rotate: 'Tourne ton téléphone : le Complexe se parcourt en paysage.',
   artClose: 'FERMER (E)',
+  // Musique : bande originale du roman, sur le SoundCloud de l'auteur
+  musicCredit: t => `♪ ${t} — bande originale d'Esclaves du Temps`,
+  musicLink: 'écouter sur SoundCloud',
+  musicTap: 'Touchez ▶ pour lancer la musique du roman',
+  musicClose: 'Fermer le lecteur',
+  tMusic: '♪',
   start: 'ENTRER DANS LE COMPLEXE',
   paused: 'PAUSE',
   resume: 'REPRENDRE',
@@ -264,6 +309,15 @@ const TURN_SPEED = 2.4, MOUSE_SENS = 0.0022;    // radians/s (flèches), radians
 const STICK_R = 50;                             // rayon du joystick tactile (pixels écran)
 const STICK_RUN = 0.92;                         // joystick poussé au-delà : Kael court
 const AIM_YAW = 2.8, AIM_PITCH = 160;           // stick droit à fond : radians/s (tourner), pixels/s (lever/baisser)
+// Musique : une piste de la bande originale par moment du jeu (lecteur SoundCloud caché, volume sous les effets)
+const SC_BASE = 'https://soundcloud.com/laurent-prestigiacomo/';
+const MUSIC = {
+  title: { t: 'Prologue', u: 'prologue-1' },
+  play: { t: 'Chapitre 19 — Trois Fronts, Une Seule Nuit', u: 'chapitre-19-trois-fronts-une-seule-nuit-20' },
+  win: { t: 'Chapitre 20 — Le Prix de la Liberté', u: 'chapitre-20-le-prix-de-la-liberte-21' }
+};
+const MUSIC_VOL = 35, MUSIC_WAIT = 6;            // volume du lecteur (0–100) ; secondes avant de montrer ▶
+const PART_MAX = 420;                            // particules à l'écran au plus
 const HUD_TOUCH = 1.3;                          // HUD agrandi sur téléphone
 const MAX_DT = 0.05;                            // pas de temps maximal (anti-traversée des murs)
 const FOG = [10, 6, 20];                        // couleur du brouillard (violet nuit)
@@ -943,6 +997,26 @@ function buildGrid() {
     CEILT[i] = texIndex(outdoor ? 'sky' : z === ZONES.lab ? 'ceilLab' : z === ZONES.flood ? 'ceilPipes'
       : ((x + y * 2) % 4 === 0 ? 'ceilLight' : 'ceil'));
   }
+  // Halos des lampes du plafond : lumière posée aux coins des cases, interpolée au rendu
+  LGRID = new Float32Array((MW + 1) * (MH + 1)); LAMPS = [];
+  const lampTex = texIndex('ceilLight');
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    if (CEILT[y * MW + x] !== lampTex || WALL[y * MW + x]) continue;
+    LAMPS.push([x, y]);
+    for (let gy = Math.max(0, y - 2); gy <= Math.min(MH, y + 3); gy++) for (let gx = Math.max(0, x - 2); gx <= Math.min(MW, x + 3); gx++) {
+      const dx = gx - x - 0.5, dy = gy - y - 0.5;
+      LGRID[gy * (MW + 1) + gx] += 0.85 * Math.exp(-(dx * dx + dy * dy) * 1.1);
+    }
+  }
+  // Émetteurs de particules : vapeur des tuyaux, gouttes au-dessus de l'eau, neige de la brèche
+  EMIT = [];
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const ch = tiles[y][x];
+    if (ch === 'P') EMIT.push({ kind: 'steam', x: x + 0.5, y: y + 0.5 });
+    else if (ch === '~' && (x * 7 + y * 3) % 4 === 0) EMIT.push({ kind: 'drip', x: x + 0.5, y: y + 0.5 });
+    else if (ch === ',' || ch === 'X') EMIT.push({ kind: 'snow', x: x + 0.5, y: y + 0.5 });
+  }
+  PARTS = [];
   // Tableaux : la case de mur prend la texture de l'illustration encadrée
   PAINTAT = new Map();
   for (const [id, x, y] of paintings) {
@@ -1016,7 +1090,8 @@ const ZBUF = new Float32Array(W);
 addEventListener('keydown', e => {
   if (KEYMAP[e.code]) { input[KEYMAP[e.code]] = true; e.preventDefault(); }
   if (e.code === 'Space') e.preventDefault();
-  if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMute(); // la lettre M, où qu'elle soit (AZERTY : touche « ; »)
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat) toggleMusic(); // la lettre M, où qu'elle soit (AZERTY : touche « ; »)
+  if ((e.key === 'n' || e.key === 'N') && !e.repeat) toggleMute();  // N : effets sonores
   if (S && S.mode === 'play' && (e.ctrlKey || ACTION_KEYS.has(e.code))) e.preventDefault(); // pas de Ctrl+F, Ctrl+E, Ctrl+1…
   if (!S || S.mode !== 'play') {
     if (S && S.mode === 'view' && !e.repeat && (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Escape')) closeArt();
@@ -1104,20 +1179,46 @@ function updateLights(t) {
   ZLIGHT[ZONES.cells] = 0.7 * flick(4.1, 0.4, 0);
   ZLIGHT[ZONES.hall] = 0.85;
   ZLIGHT[ZONES.lab] = 1.05;
-  ZLIGHT[ZONES.flood] = 0.55 * flick(4.7, 0.5, 1) + (Math.sin(t * 8.3) > 0.97 ? 0.4 : 0); // étincelles
+  ZLIGHT[ZONES.flood] = 0.6 * flick(4.7, 0.5, 1) + (Math.sin(t * 8.3) > 0.97 ? 0.4 : 0); // étincelles
   ZLIGHT[ZONES.armory] = 0.75 * flick(3.3, 0.3, 2);
-  ZLIGHT[ZONES.control] = 0.8 + 0.1 * Math.sin(t * 3);
-  ZLIGHT[ZONES.alpha] = 0.72 * flick(5.3, 0.25, 3);
+  ZLIGHT[ZONES.control] = 0.8 + 0.08 * Math.sin(t * 3);
+  ZLIGHT[ZONES.alpha] = (0.74 + 0.1 * Math.sin(t * 1.7)) * flick(5.3, 0.25, 3); // alerte : un rouge qui respire lentement
   ZLIGHT[ZONES.breach] = 0.95;
+}
+// Couleur de la lumière de chaque zone (r, g, b)
+const ZTINT = new Float32Array(16 * 3).fill(1);
+function tintZone(z, r, g, b) { ZTINT[z * 3] = r; ZTINT[z * 3 + 1] = g; ZTINT[z * 3 + 2] = b; }
+tintZone(ZONES.cells, 0.85, 1.0, 0.9);    // néons verdâtres des cellules
+tintZone(ZONES.hall, 1.05, 0.8, 1.3);     // salle des bulles ×100 : violet des serres
+tintZone(ZONES.lab, 0.92, 1.02, 1.14);    // labo : blanc froid
+tintZone(ZONES.flood, 0.55, 0.88, 1.35);  // niveau −1 : bleu de l'eau
+tintZone(ZONES.armory, 1.25, 0.92, 0.6);  // armurerie : ambre
+tintZone(ZONES.control, 0.8, 0.98, 1.28); // salle de contrôle : lueur des écrans
+tintZone(ZONES.alpha, 1.35, 0.55, 0.52);  // secteur Alpha : alerte rouge
+tintZone(ZONES.breach, 0.82, 0.92, 1.22); // brèche : clair de lune sur la neige
+// Halos des lampes du plafond (grille aux coins des cases, construite avec la carte)
+let LGRID = new Float32Array(1), LAMPS = [];
+function poolAt(x, y) {
+  const gx = Math.floor(x), gy = Math.floor(y);
+  if (gx < 0 || gy < 0 || gx >= MW || gy >= MH) return 0;
+  const fx = x - gx, fy = y - gy, w = MW + 1, i = gy * w + gx;
+  const a = LGRID[i] + (LGRID[i + 1] - LGRID[i]) * fx, b = LGRID[i + w] + (LGRID[i + w + 1] - LGRID[i + w]) * fx;
+  return a + (b - a) * fy;
 }
 // Lampe de Kael : un halo au centre de l'écran (« LAMPE », son premier mot)
 const LAMPCOL = new Float32Array(W);
 for (let x = 0; x < W; x++) { const c = 2 * x / W - 1; LAMPCOL[x] = 0.45 * Math.exp(-c * c * 4); }
 
 function fogOf(d) { return 1 / (1 + d * d * 0.045); }
-function shadePix(c, s, f) { // c : couleur 0xAABBGGRR, s : lumière, f : facteur de brouillard
-  const k = s * f, fi = 1 - f;
-  let r = (c & 255) * k + FOG[0] * fi, g = ((c >>> 8) & 255) * k + FOG[1] * fi, b = ((c >>> 16) & 255) * k + FOG[2] * fi;
+// Lumière colorée en un point : zone (teintée) + halo des lampes (sodium chaud) + lampe de Kael (blanc chaud)
+let LR = 0, LG = 0, LB = 0;
+function lightRGB(z, pool, lamp) {
+  const zl = ZLIGHT[z], z3 = z * 3;
+  LR = zl * ZTINT[z3] + pool + lamp; LG = zl * ZTINT[z3 + 1] + pool * 0.84 + lamp * 0.95; LB = zl * ZTINT[z3 + 2] + pool * 0.58 + lamp * 0.85;
+}
+function shadeRGB(c, lr, lg, lb, f) { // c : couleur 0xAABBGGRR, lr/lg/lb : lumière par canal, f : facteur de brouillard
+  const fi = 1 - f;
+  let r = (c & 255) * lr * f + FOG[0] * fi, g = ((c >>> 8) & 255) * lg * f + FOG[1] * fi, b = ((c >>> 16) & 255) * lb * f + FOG[2] * fi;
   if (r > 255) r = 255; if (g > 255) g = 255; if (b > 255) b = 255;
   return 0xff000000 | (b << 16) | (g << 8) | r;
 }
@@ -1137,25 +1238,27 @@ function render() {
     const f = fogOf(d), lampF = 1 / (1 + d * 0.3), row = y * W;
     let fx = P.x + d * lx, fy = P.y + d * ly;
     const stx = d * (rx - lx) / W, sty = d * (ry - ly) / W;
+    let lit = -9; // la lumière varie lentement : calculée tous les 4 pixels
     for (let x = 0; x < W; x++, fx += stx, fy += sty) {
       const cx = fx | 0, cy = fy | 0;
       if (fx < 0 || fy < 0 || cx >= MW || cy >= MH) { buf[row + x] = fogPix; continue; }
-      const i = cy * MW + cx, light = ZLIGHT[ZONE[i]] + LAMPCOL[x] * lampF;
+      const i = cy * MW + cx;
+      if (x - lit >= 4) { lit = x; lightRGB(ZONE[i], poolAt(fx, fy), LAMPCOL[x] * lampF); }
       if (floor) {
         const ft = TEXLIST[FLOORT[i]];
         let u = (fx * TS) & TMASK, v = (fy * TS) & TMASK;
         if (ft === TEX.water) { u = ((fx + waterShift) * TS) & TMASK; v = ((fy + waterShift * 0.4) * TS) & TMASK; }
-        buf[row + x] = shadePix(ft[(v << TSHIFT) | u], light, f);
+        buf[row + x] = shadeRGB(ft[(v << TSHIFT) | u], LR, LG, LB, f);
       } else {
-        buf[row + x] = shadePix(TEXLIST[CEILT[i]][(((fy * TS) & TMASK) << TSHIFT) | ((fx * TS) & TMASK)], light * 0.9, f);
+        buf[row + x] = shadeRGB(TEXLIST[CEILT[i]][(((fy * TS) & TMASK) << TSHIFT) | ((fx * TS) & TMASK)], LR * 0.9, LG * 0.9, LB * 0.9, f);
       }
     }
   }
 
   // --- Murs (un rayon par colonne) ---
   for (let x = 0; x < W; x++) {
-    const camX = 2 * x / W - 1;
-    ray(P.x, P.y, dirX + plX * camX, dirY + plY * camX);
+    const camX = 2 * x / W - 1, rdx = dirX + plX * camX, rdy = dirY + plY * camX;
+    ray(P.x, P.y, rdx, rdy);
     const d = RAY_T; ZBUF[x] = d;
     if (!RAY_TEX) continue;
     const tex = TEXLIST[RAY_TEX];
@@ -1163,12 +1266,14 @@ function render() {
     const y0 = Math.max(0, Math.ceil(top)), y1 = Math.min(H, Math.ceil(top + lineH));
     const tx = Math.min(TMASK, (RAY_U * TS) | 0), step = TS / lineH;
     let tp = (y0 - top) * step;
-    let light = ZLIGHT[RAY_ZONE] + LAMPCOL[x] / (1 + d * 0.3);
-    if (RAY_SIDE === 1) light *= 0.72; // faces nord/sud plus sombres : volumes plus lisibles
-    if (tex === TEX.screen) light = 1.1 + 0.25 * Math.sin(t * 3); // les écrans pulsent comme un cœur
-    else if (tex.lit && light < 0.95) light = 0.95;                // tableaux éclairés
+    const hd = Math.max(0, d - 0.03); // point d'impact, juste devant le mur : halo de la lampe la plus proche
+    lightRGB(RAY_ZONE, poolAt(P.x + rdx * hd, P.y + rdy * hd), LAMPCOL[x] / (1 + d * 0.3));
+    let lr = LR, lg = LG, lb = LB;
+    if (RAY_SIDE === 1) { lr *= 0.72; lg *= 0.72; lb *= 0.72; } // faces nord/sud plus sombres : volumes plus lisibles
+    if (tex === TEX.screen) lr = lg = lb = 1.1 + 0.25 * Math.sin(t * 3); // les écrans pulsent comme un cœur
+    else if (tex.lit) { lr = Math.max(lr, 0.95); lg = Math.max(lg, 0.95); lb = Math.max(lb, 0.95); } // tableaux éclairés
     const f = fogOf(d);
-    for (let y = y0; y < y1; y++, tp += step) buf[y * W + x] = shadePix(tex[((tp & TMASK) << TSHIFT) | tx], light, f);
+    for (let y = y0; y < y1; y++, tp += step) buf[y * W + x] = shadeRGB(tex[((tp & TMASK) << TSHIFT) | tx], lr, lg, lb, f);
   }
 
   // --- Sprites : ennemis, PNJ, objets — triés du plus loin au plus proche, masqués par le z-buffer ---
@@ -1184,10 +1289,130 @@ function render() {
   for (const fx of S.fx) add(fx.tex, fx.x, fx.y, fx.scale, fx.lift, 2);
   list.sort((a, b) => b.d2 - a.d2);
   for (const s of list) drawSprite(s, P, dirX, dirY, plX, plY, invDet, hz);
+  drawParticles(P, dirX, dirY, plX, plY, invDet, hz);
+  const shift = KAEL.postFx ? chromaShift() : 0;
+  if (shift) chroma(shift);
 
   ctx.putImageData(frameImg, 0, 0);
   drawWeaponView();
+  drawPost();
   drawHud();
+}
+/* --- Particules : vapeur des tuyaux, gouttes du niveau −1, neige de la brèche, étincelles des impacts, éclats dorés --- */
+let PARTS = [], EMIT = [];
+const RATE = { steam: 2.5, drip: 1.1, snow: 2.4 };
+function spawnPart(p) { if (PARTS.length < PART_MAX) PARTS.push(p); }
+// Émetteur : seulement ce que Kael peut voir (pas de neige ni de gouttes gaspillées derrière les murs)
+function spawnSeen(p) { if (los(S.player.x, S.player.y, p.x, p.y)) spawnPart(p); }
+function updateParticles(dt) {
+  const P = S.player, rnd = Math.random; // hasard du navigateur : l'IA garde sa propre suite (S.rand)
+  for (const em of EMIT) {
+    const dx = em.x - P.x, dy = em.y - P.y;
+    if (dx * dx + dy * dy > 81 || rnd() > RATE[em.kind] * dt) continue;
+    if (em.kind === 'steam') {
+      const a = rnd() * 6.283;
+      spawnSeen({ k: 'steam', x: em.x + Math.cos(a) * 0.58, y: em.y + Math.sin(a) * 0.58, z: 0.3 + rnd() * 0.4,
+        vx: Math.cos(a) * 0.12, vy: Math.sin(a) * 0.12, vz: 0.16, g: 0, t: 0, life: 2.4, col: [190, 200, 215], a: 0.2, size: 0.06, grow: true });
+    } else if (em.kind === 'drip') {
+      spawnSeen({ k: 'drip', x: em.x - 0.5 + rnd(), y: em.y - 0.5 + rnd(), z: 0.98, vx: 0, vy: 0, vz: 0, g: 2.4, t: 0, life: 2,
+        col: [160, 210, 255], a: 0.85, size: 0.018, ripple: true });
+    } else {
+      spawnSeen({ k: 'snow', x: em.x - 0.5 + rnd(), y: em.y - 0.5 + rnd(), z: 1, vx: 0.12 + rnd() * 0.12, vy: (rnd() - 0.5) * 0.12,
+        vz: -0.28 - rnd() * 0.16, g: 0, t: 0, life: 4, col: [235, 240, 255], a: 0.9, size: 0.022 });
+    }
+  }
+  let n = 0;
+  for (const p of PARTS) {
+    p.t += dt; p.vz -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (p.z <= 0) {
+      if (p.ripple) { p.ripple = false; p.z = 0.004; p.vz = p.g = 0; p.size = 0.07; p.a = 0.45; p.life = p.t + 0.4; } // rond dans l'eau
+      else if (p.k === 'snow') { p.z = 0; p.vx = p.vy = p.vz = 0; }
+      else { p.z = 0; p.vz = -p.vz * 0.3; p.vx *= 0.5; p.vy *= 0.5; }
+    }
+    if (p.t < p.life && !isSolid(p.x, p.y)) PARTS[n++] = p;
+  }
+  PARTS.length = n;
+}
+// Gerbe de particules (impact, libération…) : g < 0 = elles montent
+function burst(k, x, y, z, col, count, speed, life, g = 2.6, size = 0.02) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * 6.283, v = speed * (0.4 + Math.random() * 0.6);
+    spawnPart({ k, x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: (0.2 + Math.random() * 0.8) * speed, g,
+      t: 0, life: life * (0.6 + Math.random() * 0.4), col, a: 1, size, add: true });
+  }
+}
+function drawParticles(P, dirX, dirY, plX, plY, invDet, hz) {
+  for (const p of PARTS) {
+    const rx = p.x - P.x, ry = p.y - P.y;
+    const tX = invDet * (dirY * rx - dirX * ry), tY = invDet * (-plY * rx + plX * ry);
+    if (tY < 0.2) continue;
+    const sx = (W / 2) * (1 + tX / tY), sy = hz + PROJ * (0.5 - p.z) / tY;
+    const sz = Math.max(1, Math.round(PROJ * p.size * (p.grow ? 1 + p.t : 1) / tY));
+    const bx = Math.round(sx - sz / 2), by = Math.round(sy - sz / 2);
+    const x0 = Math.max(0, bx), x1 = Math.min(W, bx + sz), y0 = Math.max(0, by), y1 = Math.min(H, by + sz);
+    if (x0 >= x1 || y0 >= y1) continue;
+    const fade = p.grow ? Math.sin(Math.PI * p.t / p.life) : Math.min(1, (p.life - p.t) * 3);
+    const al = p.a * fade * fogOf(tY);
+    if (al < 0.03) continue;
+    const cr = p.col[0] * al, cg = p.col[1] * al, cb = p.col[2] * al;
+    const soft = sz > 2, rad = sz / 2, mx = bx + rad, my = by + rad; // au-delà de 2 px : disque aux bords adoucis
+    for (let x = x0; x < x1; x++) {
+      if (tY >= ZBUF[x]) continue;
+      for (let y = y0; y < y1; y++) {
+        let q = 1;
+        if (soft) { const ddx = (x + 0.5 - mx) / rad, ddy = (y + 0.5 - my) / rad; q = 1 - ddx * ddx - ddy * ddy; if (q <= 0) continue; }
+        const i = y * W + x, c = buf[i], kq = 1 - al * q;
+        let r = c & 255, g = (c >>> 8) & 255, b = (c >>> 16) & 255;
+        if (p.add) { r += cr * q; g += cg * q; b += cb * q; } else { r = r * kq + cr * q; g = g * kq + cg * q; b = b * kq + cb * q; }
+        buf[i] = 0xff000000 | (Math.min(255, b) << 16) | (Math.min(255, g) << 8) | Math.min(255, r);
+      }
+    }
+  }
+}
+/* --- Effets d'écran : grain, lignes de balayage, vignette, bords rouges (blessure), couleurs dédoublées (Freeze) --- */
+const POST = { vignette: null, red: null, scan: null, grain: [] };
+function buildPost() {
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const radial = (c0, c1, r0) => {
+    const c = mk(), g = c.getContext('2d'), gr = g.createRadialGradient(W / 2, H / 2, H * r0, W / 2, H / 2, W * 0.6);
+    gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, W, H); return c;
+  };
+  POST.vignette = radial('rgba(0,0,0,0)', 'rgba(0,0,0,0.58)', 0.32);
+  POST.red = radial('rgba(150,0,10,0)', 'rgba(210,12,28,0.95)', 0.42);
+  POST.scan = mk(); const sg = POST.scan.getContext('2d'); sg.fillStyle = 'rgba(0,0,0,0.1)';
+  for (let y = 0; y < H; y += 2) sg.fillRect(0, y, W, 1);
+  for (let k = 0; k < 4; k++) { // grain : bruit gris fixe (graine déterministe), mêlé en « overlay »
+    const c = mk(), g = c.getContext('2d'), im = g.createImageData(W, H), d = new Uint32Array(im.data.buffer);
+    let sd = 99991 + k * 7919;
+    for (let i = 0; i < d.length; i++) { sd = (sd * 1103515245 + 12345) >>> 0; const v = 96 + ((sd >>> 24) & 63); d[i] = (60 << 24) | (v << 16) | (v << 8) | v; }
+    g.putImageData(im, 0, 0); POST.grain.push(c);
+  }
+}
+function chromaShift() { // décalage des couleurs (px) : tant qu'un ennemi est figé par NAOS-9
+  if (!S) return 0;
+  if (S.freezeFlash > 0) return 2;
+  for (const e of S.enemies) if (e.frozenT > 0 && !e.gone) return 1;
+  return 0;
+}
+function chroma(o) {
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W - o; x++) { const i = row + x; buf[i] = (buf[i] & 0xffffff00) | (buf[i + o] & 255); }
+    for (let x = W - 1; x >= o; x--) { const i = row + x; buf[i] = (buf[i] & 0xff00ffff) | (buf[i - o] & 0x00ff0000); }
+  }
+}
+function drawPost() {
+  if (!KAEL.postFx || !POST.vignette) return;
+  const P = S.player;
+  ctx.save();
+  ctx.globalCompositeOperation = 'overlay'; ctx.drawImage(POST.grain[((S.time * 12) | 0) & 3], 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(POST.scan, 0, 0); ctx.drawImage(POST.vignette, 0, 0);
+  let red = S.hurtT > 0 ? S.hurtT * 2.2 : 0;
+  if (P.hp > 0 && P.hp < 30) red = Math.max(red, 0.22 + 0.08 * Math.sin(S.time * 2.4)); // à bout de forces : des bords rouges qui respirent
+  if (red > 0) { ctx.globalAlpha = Math.min(0.85, red); ctx.drawImage(POST.red, 0, 0); }
+  if (chromaShift()) { ctx.globalAlpha = 0.08; ctx.fillStyle = '#78c8ff'; ctx.fillRect(0, 0, W, H); }
+  ctx.restore();
 }
 // Image à afficher selon le type et l'état (marche, tir, douleur, à terre…)
 function spriteOf(e) {
@@ -1223,9 +1448,10 @@ function drawSprite(s, P, dirX, dirY, plX, plY, invDet, hz) {
   if (x0 >= x1 || y0 >= y1) return;
   const step = TS / size, f = fogOf(tY), tex = s.tex;
   const cx = Math.min(MW - 1, Math.max(0, s.x | 0)), cy = Math.min(MH - 1, Math.max(0, s.y | 0));
-  let light = ZLIGHT[ZONE[cy * MW + cx]] + LAMPCOL[Math.min(W - 1, Math.max(0, (x0 + x1) >> 1))] / (1 + tY * 0.3);
-  if (s.tint === 1) light = Math.max(light, 1.15); // la glace psy luit dans le noir
-  if (s.tint === 2) light = 1.3;                     // impacts : lumineux par eux-mêmes
+  lightRGB(ZONE[cy * MW + cx], poolAt(s.x, s.y), LAMPCOL[Math.min(W - 1, Math.max(0, (x0 + x1) >> 1))] / (1 + tY * 0.3));
+  let lr = LR, lg = LG, lb = LB;
+  if (s.tint === 1) { lr = Math.max(lr, 1.15); lg = Math.max(lg, 1.15); lb = Math.max(lb, 1.15); } // la glace psy luit dans le noir
+  if (s.tint === 2) lr = lg = lb = 1.3;                                                          // impacts : lumineux par eux-mêmes
   for (let x = x0; x < x1; x++) {
     if (tY >= ZBUF[x]) continue;
     const tx = Math.min(TMASK, ((x - left) * step) | 0);
@@ -1237,7 +1463,7 @@ function drawSprite(s, P, dirX, dirY, plX, plY, invDet, hz) {
         const r = (c & 255) >> 1, g = ((c >>> 8) & 255) >> 1, b = ((c >>> 16) & 255) >> 1;
         c = 0xff000000 | ((b + 120) << 16) | ((g + 105) << 8) | (r + 40);
       }
-      buf[y * W + x] = shadePix(c, light, f);
+      buf[y * W + x] = shadeRGB(c, lr, lg, lb, f);
     }
   }
 }
@@ -1294,6 +1520,7 @@ function step(dt) {
   noticeEnemies();
   for (const fx of S.fx) fx.ttl -= dt;
   if (S.fx.length) S.fx = S.fx.filter(fx => fx.ttl > 0);
+  updateParticles(dt);
   if (S.hurtT > 0) S.hurtT -= dt;
   if (S.muzzleT > 0) S.muzzleT -= dt;
   if (S.swapT > 0) S.swapT -= dt;
@@ -1621,19 +1848,26 @@ function fire() {
   sfx(P.weapon === 'em' ? 'em' : 'chronon');
   const h = hitscan(), ca = Math.cos(P.a), sa = Math.sin(P.a);
   if (h.e) damageEnemy(h.e, P.weapon);
-  else S.fx.push({ tex: SPR.fx[P.weapon], x: P.x + ca * (h.dist - 0.08), y: P.y + sa * (h.dist - 0.08), scale: 0.3, lift: 0.35, ttl: 0.12 });
+  else {
+    const ix = P.x + ca * (h.dist - 0.08), iy = P.y + sa * (h.dist - 0.08), iz = 0.5 + P.pitch * h.dist / PROJ; // hauteur visée
+    S.fx.push({ tex: SPR.fx[P.weapon], x: ix, y: iy, scale: 0.3, lift: 0.35, ttl: 0.12 });
+    burst('spark', ix, iy, Math.min(0.95, Math.max(0.05, iz)), P.weapon === 'em' ? [120, 220, 255] : [215, 130, 255], 7, 1.2, 0.35);
+  }
   alertAt(P.x, P.y, w.noise); // le bruit du tir attire les gardes
 }
 function damageEnemy(e, wk) {
   const w = WEAPONS[wk];
   e.hp -= wk === 'em' && e.type === 'drone' ? w.dmg * w.droneMul : w.dmg;
   S.fx.push({ tex: SPR.fx[wk], x: e.x, y: e.y, scale: 0.35, lift: e.type === 'drone' ? 0.45 : 0.3, ttl: 0.12 });
+  burst('spark', e.x, e.y, e.type === 'drone' ? 0.75 : 0.55, wk === 'em' ? [120, 220, 255] : [215, 130, 255], 5, 1, 0.3);
   if (e.type === 'comp') {
     if (e.hp > 0) { alertEnemy(e); return; }
     if (wk === 'em') { // l'impulsion EM coupe le signal du Tissage : il redevient lui-même
       e.state = 'freed'; e.frozenT = 0; S.score += ENEMY.comp.score; S.stats.freed++; naos(TXT.freed); sfx('freed');
+      burst('gold', e.x, e.y, 0.4, [255, 205, 110], 16, 0.35, 1.6, -0.25, 0.022); // les fils du Tissage se dénouent en éclats dorés
     } else {           // le chronon le vieillit jusqu'à la poussière
       e.gone = true; S.score -= 100; S.stats.dissolved++; naos(TXT.notEnemy); sfx('dissolve');
+      burst('dust', e.x, e.y, 0.5, [150, 110, 190], 22, 0.5, 1.4, 0.6, 0.025);
     }
     return;
   }
@@ -1666,7 +1900,7 @@ function drawWeaponView() {
   ctx.drawImage(imgs[S.muzzleT > 0 ? 1 : 0], (W >> 1) - 64 + 26 + bx, H - 100 + by);
   ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect((W >> 1) - 1, HALF - 1, 2, 2); // viseur
   if (S.freezeFlash > 0) { ctx.fillStyle = `rgba(150,230,255,${(S.freezeFlash * 0.8).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
-  if (S.hurtT > 0) { ctx.fillStyle = `rgba(200,20,30,${(S.hurtT * 0.9).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
+  if (S.hurtT > 0) { ctx.fillStyle = `rgba(200,20,30,${(S.hurtT * (KAEL.postFx ? 0.4 : 0.9)).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
 }
 
 /* ==========================================================================
@@ -1752,10 +1986,92 @@ function startAmbience() {
 }
 function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.5; }
 
+// --- Musique : bande originale du roman, par le lecteur SoundCloud caché (comme le jeu Exodus du site).
+// Le lecteur naît au clic « Entrer ». Sans réseau, rien ne se passe : le jeu garde ses effets sonores.
+const mus = { w: null, ready: false, loading: false, on: true, want: MUSIC.title, cur: null, playing: false,
+  frame: null, box: null, timer: 0, err: null, toastT: 0, toasted: null };
+function musicBox() {
+  const box = document.createElement('div'), lab = document.createElement('p'), x = document.createElement('button'), fr = document.createElement('iframe');
+  box.id = 'musicBox'; lab.textContent = TXT.musicTap;
+  x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', TXT.musicClose);
+  x.addEventListener('click', () => { mus.timer = 0; showMusicBox(false); });
+  fr.allow = 'autoplay; encrypted-media'; fr.title = 'SoundCloud'; fr.setAttribute('scrolling', 'no');
+  fr.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(SC_BASE + mus.want.u) + '&auto_play=true&color=%23e8b04a' +
+    '&hide_related=true&show_comments=false&show_user=false&show_reposts=false&show_teaser=false&visual=false';
+  box.append(lab, x, fr); $('game').appendChild(box);
+  mus.box = box; mus.frame = fr; mus.cur = mus.want;
+}
+function showMusicBox(v) { if (mus.box) mus.box.classList.toggle('shown', v); }
+function musicInit() {
+  if (!mus.on || mus.loading) return;
+  mus.loading = true; musicBox(); mus.timer = MUSIC_WAIT;
+  const sc = document.createElement('script'); sc.src = 'https://w.soundcloud.com/player/api.js';
+  sc.onload = () => {
+    try {
+      const w = window.SC.Widget(mus.frame), EV = window.SC.Widget.Events;
+      w.bind(EV.READY, () => { mus.w = w; mus.ready = true; w.setVolume(MUSIC_VOL); musicApply(); });
+      w.bind(EV.PLAY, () => {
+        mus.playing = true; w.setVolume(MUSIC_VOL); showMusicBox(false);
+        if (mus.toasted !== mus.cur) { mus.toasted = mus.cur; mus.toastT = 5; } // le titre de la piste s'affiche quelques secondes
+        if (!mus.on || document.hidden) w.pause();
+      });
+      w.bind(EV.PAUSE, () => { mus.playing = false; });
+      w.bind(EV.FINISH, () => { mus.playing = false; if (mus.on) setTimeout(() => { mus.cur = null; musicApply(); }, 300); }); // en boucle
+      w.bind(EV.ERROR, () => { mus.err = 'lecteur'; });
+    } catch (err) { mus.err = 'api'; }
+  };
+  sc.onerror = () => { mus.err = 'réseau'; };
+  document.head.appendChild(sc);
+}
+function musicApply() {
+  if (!mus.ready) return;
+  const w = mus.w;
+  if (!mus.on || document.hidden) { w.pause(); return; }
+  if (mus.cur !== mus.want) { // nouvelle piste : rechargée (la seule relance fiable du lecteur)
+    mus.cur = mus.want; mus.playing = false;
+    w.load(SC_BASE + mus.cur.u, { auto_play: true, hide_related: true, show_comments: false, show_user: false, show_reposts: false,
+      show_teaser: false, visual: false, callback: () => { w.setVolume(MUSIC_VOL); if (mus.on && !document.hidden) w.play(); } });
+  } else if (!mus.playing) w.play();
+  mus.timer = MUSIC_WAIT;
+}
+function setTrack(tr) { if (mus.want === tr) return; mus.want = tr; musicApply(); updateMusicCredit(); }
+function setMusicOn(v) {
+  mus.on = v;
+  if (v) { if (!mus.loading) musicInit(); else musicApply(); }
+  else { if (mus.ready) mus.w.pause(); showMusicBox(false); }
+  updateMusicCredit();
+}
+function toggleMusic() { setMusicOn(!mus.on); }
+// Lecture automatique refusée (iPhone, réglages) : le lecteur se montre pour que le joueur touche ▶ — jamais souris verrouillée
+function updateMusic(dt) {
+  if (mus.toastT > 0) mus.toastT -= dt;
+  if (!mus.on || !mus.ready || mus.playing || document.hidden || mus.timer <= 0) return;
+  if ((mus.timer -= dt) <= 0 && !document.pointerLockElement) showMusicBox(true);
+}
+document.addEventListener('visibilitychange', () => { if (mus.ready) musicApply(); });
+function updateMusicCredit() {
+  document.querySelectorAll('.musicCredit').forEach(el => {
+    el.querySelector('span').textContent = TXT.musicCredit(mus.want.t);
+    el.querySelector('a').href = SC_BASE + mus.want.u; el.classList.toggle('off', !mus.on);
+  });
+  const b = document.getElementById('bMusic'); if (b) b.classList.toggle('muted', !mus.on);
+}
+
 /* ==========================================================================
    14. HUD (dessiné sur le canvas, par-dessus la vue 3D)
    ========================================================================== */
-function hudPanel(x, y, w, h) { ctx.fillStyle = 'rgba(8,5,16,0.72)'; ctx.fillRect(x, y, w, h); ctx.fillStyle = 'rgba(232,176,74,0.5)'; ctx.fillRect(x, y, w, 1); }
+// Panneau du HUD : dégradé sombre, coins coupés, liseré et équerres de couleur
+function hudPanel(x, y, w, h, accent = '#e8b04a') {
+  const g = ctx.createLinearGradient(0, y, 0, y + h), c = 4;
+  g.addColorStop(0, 'rgba(30,14,46,0.84)'); g.addColorStop(1, 'rgba(6,3,12,0.84)');
+  ctx.fillStyle = g; ctx.beginPath();
+  ctx.moveTo(x + c, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h - c); ctx.lineTo(x + w - c, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + c);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(232,176,74,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.fillRect(x + c, y, 12, 1); ctx.fillRect(x, y + c, 1, 5);
+  ctx.fillRect(x + w - c - 12, y + h - 1, 12, 1); ctx.fillRect(x + w - 1, y + h - c - 5, 1, 5);
+}
 function drawHud() {
   const P = S.player;
   ctx.save();
@@ -1767,13 +2083,16 @@ function drawHud() {
   hudPanel(4, H - 24, 112, 20);
   const hp = P.hp / 100, hpCol = hp > 0.5 ? '#e8b04a' : hp > 0.25 ? '#ff9a3a' : '#ff3b3b';
   drawSymbol(ctx, 15, H - 14, 6, 1.6, hpCol);
-  ctx.fillStyle = '#2a1d35'; ctx.fillRect(26, H - 18, 62, 8);
-  ctx.fillStyle = hpCol; ctx.fillRect(26, H - 18, Math.round(62 * hp), 8);
+  for (let i = 0; i < 10; i++) { // barre en 10 segments
+    const fill = Math.max(0, Math.min(1, hp * 10 - i)), sx = Math.round(26 + i * 6.2);
+    ctx.fillStyle = '#2a1d35'; ctx.fillRect(sx, H - 18, 5, 8);
+    if (fill > 0) { ctx.fillStyle = hpCol; ctx.fillRect(sx, H - 18, Math.max(1, Math.round(5 * fill)), 8); }
+  }
   ctx.font = 'bold 10px "Courier New", monospace'; ctx.fillStyle = '#e9e4f2'; ctx.textAlign = 'right';
   ctx.fillText(String(Math.ceil(P.hp)), 112, H - 13);
   // Arme et munitions
   at(W, H);
-  hudPanel(W - 132, H - 24, 128, 20);
+  hudPanel(W - 132, H - 24, 128, 20, P.weapon === 'em' ? '#9be7ff' : '#e0a8ff');
   ctx.textAlign = 'left'; ctx.font = 'bold 8px "Courier New", monospace';
   ctx.fillStyle = P.weapon === 'em' ? '#9be7ff' : '#e0a8ff'; ctx.fillText(TXT.weaponName[P.weapon], W - 127, H - 13);
   ctx.textAlign = 'right'; ctx.font = 'bold 12px "Courier New", monospace';
@@ -1805,6 +2124,15 @@ function drawHud() {
     if (Math.abs(da) < 1.1) { ctx.fillStyle = l === 'O' ? '#e8b04a' : '#cfc6dd'; ctx.fillText(l, (W >> 1) + da * 42, 10.5); }
   }
   ctx.fillStyle = '#e8b04a'; ctx.fillRect((W >> 1), 4, 1, 3);
+  // Titre de la piste qui commence (bande originale)
+  if (mus.toastT > 0 && mus.cur) {
+    const label = '♪ ' + mus.cur.t;
+    ctx.font = 'italic 8px Georgia, serif'; const tw = Math.ceil(ctx.measureText(label).width) + 14;
+    ctx.globalAlpha = Math.max(0, Math.min(1, mus.toastT, 5.2 - mus.toastT));
+    hudPanel((W >> 1) - (tw >> 1), 19, tw, 12, '#b44dff');
+    ctx.fillStyle = '#e9e4f2'; ctx.textAlign = 'center'; ctx.fillText(label, W >> 1, 25.5);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 }
 
@@ -1816,7 +2144,7 @@ function show(id, on) { $(id).classList.toggle('hidden', !on); }
 const OVERLAYS = ['title', 'pause', 'dead', 'win', 'art'];
 function startGame() {
   newGame();
-  S.mode = 'play';
+  S.mode = 'play'; setTrack(MUSIC.play);
   for (const id of OVERLAYS) show(id, false);
   resetNaos();
   syncUI();
@@ -1836,7 +2164,7 @@ function endGame(mode, id, sound) { // fin de partie : écran, statistiques, sou
   show(id, true); sfx(sound); syncUI();
   if (document.pointerLockElement) document.exitPointerLock();
 }
-function win() { if (S.mode === 'play') endGame('win', 'win', 'win'); }
+function win() { if (S.mode === 'play') { setTrack(MUSIC.win); endGame('win', 'win', 'win'); } }
 function lose() { if (S.mode === 'play') endGame('dead', 'dead', 'lose'); }
 function pauseGame() {
   if (S.mode !== 'play') return;
@@ -1851,7 +2179,7 @@ function resumeGame() {
   if (TOUCH) goFullscreen();
   lockPointer();
 }
-function restart() { initAudio(); if (AC && AC.state === 'suspended') AC.resume(); if (TOUCH) goFullscreen(); startGame(); }
+function restart() { initAudio(); setTrack(MUSIC.play); musicInit(); if (AC && AC.state === 'suspended') AC.resume(); if (TOUCH) goFullscreen(); startGame(); }
 // Tableau agrandi : le temps s'arrête, l'illustration s'affiche avec son chapitre et une ligne de NAOS-9
 function openArt(id) {
   if (!S || S.mode !== 'play') return;
@@ -1955,6 +2283,7 @@ touchButton('bFreeze', () => freeze());
 touchButton('bUse', () => use());
 touchButton('bWeapon', () => { if (S && S.mode === 'play') selectWeapon(S.player.weapon === 'em' ? 'chr' : 'em'); });
 touchButton('bPause', () => pauseGame());
+touchButton('bMusic', () => toggleMusic());
 // Plein écran (et paysage verrouillé si le navigateur le permet) : demandé à chaque geste « Entrer / Reprendre »
 function goFullscreen() {
   const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -1982,6 +2311,7 @@ function frame(now) {
   let dt = (now - lastT) / 1000; lastT = now;
   if (dt > 0.25) dt = 0.25;
   if (KAEL.manual) return;
+  updateMusic(dt);
   if (S && S.mode === 'play') {
     acc += dt;
     while (acc >= 1 / 60) { step(1 / 60); acc -= 1 / 60; }
@@ -1999,6 +2329,10 @@ const KAEL = window.KAEL = {
   loadMap, newGame, startGame, step, render, tileAt, castRay, use, los, alertAt,
   WEAPONS, fire, freeze, selectWeapon,
   get muted() { return muted; },
+  get music() { return { on: mus.on, track: mus.want.u, title: mus.want.t, playing: mus.playing, ready: mus.ready, err: mus.err }; },
+  postFx: true, chromaShift, poolAt, lampCells: () => LAMPS.map(a => a.slice()),
+  particles() { const n = {}; for (const p of PARTS) n[p.k] = (n[p.k] || 0) + 1; return n; },
+  clearParticles() { PARTS = []; },
   get touch() { return TOUCH; },
   TS, PITCH_MAX,
   textureSizes() { // taille (en pixels) de chaque texture et de chaque image de sprite
@@ -2013,7 +2347,7 @@ const KAEL = window.KAEL = {
   LEVEL: { tiles: LEVEL_TILES, entities: LEVEL_ENTITIES, paintings: LEVEL_PAINTINGS }
 };
 
-fillScreens();
+fillScreens(); updateMusicCredit(); buildPost();
 detectTouch();
 placeStick(null); placeAim(null);
 buildTextures();
