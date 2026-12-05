@@ -42,9 +42,11 @@
   body.touch.playing #touch { display: block; }
   body.touch #screen { cursor: default; }
   body.touch #naos { bottom: 30%; right: 34%; }
-  #stickBase, #stickKnob { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
+  #aimBase, #aimKnob, #stickBase, #stickKnob { position: absolute; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%); }
   #stickBase { width: 120px; height: 120px; border: 2px solid rgba(232, 176, 74, .45); background: rgba(8, 5, 16, .25); }
   #stickKnob { width: 54px; height: 54px; background: rgba(232, 176, 74, .45); border: 2px solid rgba(232, 176, 74, .8); }
+  #aimBase { width: 120px; height: 120px; border: 2px solid rgba(155, 231, 255, .45); background: rgba(8, 5, 16, .25); }
+  #aimKnob { width: 54px; height: 54px; background: rgba(155, 231, 255, .35); border: 2px solid rgba(155, 231, 255, .8); }
   .tbtn { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%;
     font: bold 12px "Courier New", monospace; letter-spacing: .05em; color: #e9e4f2; touch-action: none;
     background: rgba(8, 5, 16, .5); border: 2px solid rgba(232, 176, 74, .7); -webkit-tap-highlight-color: transparent; }
@@ -132,6 +134,7 @@
   <!-- Contrôles tactiles : moitié gauche = joystick, moitié droite = regard, boutons d'action -->
   <div id="touch">
     <div id="stickBase"></div><div id="stickKnob"></div>
+    <div id="aimBase"></div><div id="aimKnob"></div>
     <button class="tbtn" id="bFire" type="button" data-txt="tFire"></button>
     <button class="tbtn" id="bUse" type="button" data-txt="tUse"></button>
     <button class="tbtn" id="bFreeze" type="button" data-txt="tFreeze"></button>
@@ -183,7 +186,7 @@ const TXT = {
   controls: ['ZQSD / WASD : se déplacer · Maj : courir', 'Souris ou ← → : tourner',
     'Clic ou X : tirer · 1 / 2 : changer d\'arme', 'E ou Espace : ouvrir, parler, regarder un tableau',
     'F : Freeze (NAOS-9) · M : son · Échap : pause'],
-  controlsTouch: ['Pouce gauche : se déplacer (à fond : courir)', 'Pouce droit : glisser pour tourner',
+  controlsTouch: ['Pouce gauche : se déplacer (à fond : courir)', 'Pouce droit : viser (tourner, lever / baisser le regard)',
     'TIR · FREEZE (NAOS-9) · ARME : changer d\'arme', 'OUVRIR : portes, Tadeusz, tableaux'],
   // Écran tactile
   tFire: 'TIR', tUse: 'OUVRIR', tFreeze: 'FREEZE', tWeapon: 'ARME', tPause: 'II',
@@ -253,13 +256,14 @@ const W = 480, H = 270, HALF = H / 2;          // résolution interne (agrandie 
 const FOV = 70 * Math.PI / 180;                 // champ de vision horizontal
 const PLANE = Math.tan(FOV / 2);                // demi-largeur du plan caméra
 const PROJ = (W / 2) / PLANE;                   // pixels par unité à distance 1
-const TS = 64;                                  // taille des textures (64×64)
+const TS = 128, TMASK = TS - 1, TSHIFT = 7;     // textures 128×128 (index : v << 7 | u)
+const PITCH_MAX = 80;                           // regard haut/bas : décalage maximal de l'horizon (pixels)
 const PLAYER_R = 0.2;                           // rayon de collision du joueur
 const MOVE_SPEED = 3.0, RUN_MUL = 1.6;          // cases par seconde
 const TURN_SPEED = 2.4, MOUSE_SENS = 0.0022;    // radians/s (flèches), radians/pixel (souris)
-const TOUCH_SENS = 0.0055;                      // radians par pixel glissé (pouce droit)
 const STICK_R = 50;                             // rayon du joystick tactile (pixels écran)
 const STICK_RUN = 0.92;                         // joystick poussé au-delà : Kael court
+const AIM_YAW = 2.8, AIM_PITCH = 160;           // stick droit à fond : radians/s (tourner), pixels/s (lever/baisser)
 const HUD_TOUCH = 1.3;                          // HUD agrandi sur téléphone
 const MAX_DT = 0.05;                            // pas de temps maximal (anti-traversée des murs)
 const FOG = [10, 6, 20];                        // couleur du brouillard (violet nuit)
@@ -357,10 +361,12 @@ function rng(seed) { // générateur pseudo-aléatoire déterministe (mulberry32
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-function makeTex(size, draw, seed) {
+// native = dessin prévu pour 128 px ; sinon le dessin (coordonnées 0–64) est agrandi ×2
+function makeTex(size, draw, seed, native) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d', { willReadFrequently: true });
-  draw(g, rng(seed || 7), size);
+  if (native) draw(g, rng(seed || 7), size);
+  else { g.scale(size / 64, size / 64); draw(g, rng(seed || 7), 64); }
   return new Uint32Array(g.getImageData(0, 0, size, size).data.buffer.slice(0));
 }
 function speckle(g, r, n, colors, s) {
@@ -374,12 +380,40 @@ function drawSymbol(g, cx, cy, R, lw, color) {
   g.beginPath(); g.arc(cx, cy, R * 0.36, 0.7 * Math.PI, 2.3 * Math.PI); g.stroke();
 }
 
+// --- Outils de dessin 128 px (dégradés, formes arrondies, rivets, motifs sans couture) ---
+function lg(g, x0, y0, x1, y1, stops) { const gr = g.createLinearGradient(x0, y0, x1, y1); for (const [o, c] of stops) gr.addColorStop(o, c); return gr; }
+function rg(g, x, y, r0, r1, stops) { const gr = g.createRadialGradient(x, y, r0, x, y, r1); for (const [o, c] of stops) gr.addColorStop(o, c); return gr; }
+function rr(g, fill, x, y, w, h, r) { g.fillStyle = fill; g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); g.fill(); }
+function ell(g, fill, x, y, rx, ry, rot) { g.fillStyle = fill; g.beginPath(); g.ellipse(x, y, rx, ry, rot || 0, 0, 7); g.fill(); }
+function rivet(g, x, y) { ell(g, '#14161b', x + 0.6, y + 0.6, 2.2, 2.2); ell(g, '#7d8491', x, y, 1.7, 1.7); g.fillStyle = '#d4d9e0'; g.fillRect(x - 1, y - 1, 1, 1); }
+function wrap9(s, fn) { for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) fn(dx, dy); } // répète aux 8 voisins : texture de sol sans couture
+
 function drawConcrete(g, r, s) {
-  g.fillStyle = '#3b3e48'; g.fillRect(0, 0, s, s);
-  speckle(g, r, 700, ['#34363f', '#43464f', '#2e3038', '#4a4c55'], s);
-  g.fillStyle = '#24262d'; g.fillRect(0, 31, s, 2); g.fillRect(0, 0, 1, 31); g.fillRect(32, 33, 1, 31);
-  for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(25,18,12,0.35)'; g.fillRect((r() * s) | 0, (r() * 30) | 0, 1, 6 + (r() * 20) | 0); }
-  g.fillStyle = 'rgba(120,60,30,0.35)'; g.fillRect(44, 40, 3, 2); g.fillRect(10, 12, 2, 2);
+  g.fillStyle = lg(g, 0, 0, 0, s, [[0, '#42454f'], [1, '#33363f']]); g.fillRect(0, 0, s, s);
+  speckle(g, r, 2600, ['#34363f', '#474a54', '#2c2e36', '#50535d', '#3b3e48'], s);
+  g.fillStyle = '#1f2127'; g.fillRect(0, 62, s, 3); g.fillRect(0, 0, 2, 62); g.fillRect(64, 65, 2, 63);
+  g.fillStyle = '#585c67'; g.fillRect(0, 65, s, 1); g.fillRect(2, 0, 1, 62); g.fillRect(66, 65, 1, 63);
+  for (const [x, y] of [[18, 16], [48, 16], [18, 46], [48, 46], [84, 82], [112, 82], [84, 112], [112, 112]]) {
+    ell(g, '#24262c', x, y, 2.6, 2.6); ell(g, '#4d505a', x - 0.6, y - 0.6, 1, 1);
+  }
+  g.strokeStyle = 'rgba(18,18,22,0.85)'; g.lineWidth = 1;
+  for (const [x0, y0, n] of [[92, 4, 14], [22, 70, 10]]) {
+    let x = x0, y = y0; g.beginPath(); g.moveTo(x, y);
+    for (let i = 0; i < n; i++) { x += (r() - 0.5) * 7; y += 2 + r() * 3; g.lineTo(x, y); } g.stroke();
+  }
+  for (let i = 0; i < 9; i++) {
+    const x = r() * s, y = r() * 70, len = 14 + r() * 44, w = 1 + (r() * 2 | 0);
+    g.fillStyle = lg(g, 0, y, 0, y + len, [[0, 'rgba(22,16,10,0.45)'], [1, 'rgba(22,16,10,0)']]); g.fillRect(x, y, w, len);
+  }
+  for (let i = 0; i < 3; i++) { const x = r() * s, y = r() * s, R = 4 + r() * 6;
+    g.fillStyle = rg(g, x, y, 0, R, [[0, 'rgba(135,62,24,0.45)'], [1, 'rgba(135,62,24,0)']]); g.fillRect(x - R, y - R, 2 * R, 2 * R); }
+}
+// Plafonds (128 px) : dalles sombres, câbles ; variante avec néon, labo, tuyaux ; ciel de neige
+function drawCeil(g, r, s) {
+  g.fillStyle = '#17181e'; g.fillRect(0, 0, s, s);
+  speckle(g, r, 500, ['#1e2027', '#121318', '#23252d'], s);
+  g.fillStyle = '#0c0d11'; for (let i = 0; i < s; i += 32) { g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1); }
+  g.fillStyle = '#272a32'; for (let i = 1; i < s; i += 32) { g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1); }
 }
 
 // Tableaux : l'illustration (recadrée en carré, haut de l'image) dans un cadre doré, sur le béton.
@@ -390,25 +424,25 @@ PAINT_SRC.C19 = ART.title; // l'illustration du titre sert aussi de tableau (sal
 function drawPainting(img) {
   return (g, r, s) => {
     drawConcrete(g, r, s);
-    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(8, 8, 51, 51);                // ombre portée
-    g.fillStyle = '#6b4a1e'; g.fillRect(6, 5, 52, 52);
-    g.fillStyle = '#e8b04a'; g.fillRect(7, 6, 50, 50);
-    g.fillStyle = '#9c6d2a'; g.fillRect(8, 7, 48, 48);
-    g.fillStyle = '#120a1e'; g.fillRect(10, 9, 44, 44);
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(16, 16, 102, 102);                     // ombre portée
+    g.fillStyle = '#6b4a1e'; g.fillRect(12, 10, 104, 104);
+    g.fillStyle = lg(g, 14, 12, 114, 112, [[0, '#f6d384'], [0.5, '#e8b04a'], [1, '#a8772c']]); g.fillRect(14, 12, 100, 100);
+    g.fillStyle = '#9c6d2a'; g.fillRect(17, 15, 94, 94);
+    g.fillStyle = '#120a1e'; g.fillRect(20, 18, 88, 88);
     if (img) {
       const k = Math.min(img.width, img.height), sy = (img.height - k) * 0.35;
       g.imageSmoothingQuality = 'high';
-      g.drawImage(img, (img.width - k) / 2, sy, k, k, 10, 9, 44, 44);
+      g.drawImage(img, (img.width - k) / 2, sy, k, k, 20, 18, 88, 88);
     }
   };
 }
 function buildPaintings() {
   const jobs = [];
   for (const id in PAINT_SRC) {
-    const tex = TEX['paint_' + id] = makeTex(TS, drawPainting(null), 11);
+    const tex = TEX['paint_' + id] = makeTex(TS, drawPainting(null), 11, true);
     tex.lit = true; // éclairé comme dans une galerie : lisible même dans les zones sombres
     const img = new Image(); img.src = PAINT_SRC[id];
-    jobs.push(img.decode().then(() => tex.set(makeTex(TS, drawPainting(img), 11))).catch(() => { /* cadre vide */ }));
+    jobs.push(img.decode().then(() => tex.set(makeTex(TS, drawPainting(img), 11, true))).catch(() => { /* cadre vide */ }));
   }
   return Promise.all(jobs);
 }
@@ -416,116 +450,208 @@ function buildPaintings() {
 const TEX = {};
 function buildTextures() {
   // Béton fatigué du complexe
-  TEX.concrete = makeTex(TS, drawConcrete, 11);
-  // Tuyauteries du niveau -1
+  TEX.concrete = makeTex(TS, drawConcrete, 11, true);
+  // Tuyauteries du niveau -1 : trois conduites cylindriques, brides boulonnées, vanne rouge, rouille qui coule
   TEX.pipes = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#1c2028'; g.fillRect(0, 0, s, s);
-    [[5, 12], [25, 14], [47, 11]].forEach(([x, w]) => {
-      const gr = g.createLinearGradient(x, 0, x + w, 0);
-      gr.addColorStop(0, '#2a2f38'); gr.addColorStop(0.4, '#6a7482'); gr.addColorStop(1, '#22262e');
-      g.fillStyle = gr; g.fillRect(x, 0, w, s);
-      g.fillStyle = '#7d8794'; g.fillRect(x - 1, 14, w + 2, 3); g.fillRect(x - 1, 46, w + 2, 3);
-    });
-    g.fillStyle = '#9b2b25'; g.fillRect(28, 28, 8, 8); g.fillStyle = '#1c2028'; g.fillRect(30, 30, 4, 4);
-    speckle(g, r, 40, ['#3f7fb0', '#2b5f88'], s);
-  }, 12);
-  // Bulle de croissance ×100 (verre vert, cultures accélérées)
+    g.fillStyle = lg(g, 0, 0, 0, s, [[0, '#1d212a'], [1, '#111318']]); g.fillRect(0, 0, s, s);
+    speckle(g, r, 700, ['#252a33', '#171a20', '#2c313b'], s);
+    const pipe = (x, w, base) => {
+      g.fillStyle = lg(g, x, 0, x + w, 0, [[0, '#111318'], [0.22, base], [0.42, '#b3bdca'], [0.58, base], [1, '#0d0f12']]);
+      g.fillRect(x, 0, w, s);
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + w, 0, 3, s); // ombre portée sur le mur
+    };
+    pipe(6, 26, '#56606e'); pipe(46, 36, '#4f5866'); pipe(98, 22, '#6a5a4a');
+    const flange = (x, w, y) => {
+      g.fillStyle = lg(g, 0, y, 0, y + 9, [[0, '#9aa4b2'], [0.5, '#5d6673'], [1, '#262a31']]); g.fillRect(x - 3, y, w + 6, 9);
+      for (let k = 0; k <= 3; k++) rivet(g, x + k * w / 3, y + 4.5);
+      for (let k = 0; k < 3; k++) { // rouille qui coule sous la bride
+        const rx = x + 3 + r() * (w - 6), len = 8 + r() * 26;
+        g.fillStyle = lg(g, 0, y + 9, 0, y + 9 + len, [[0, 'rgba(150,72,28,0.75)'], [1, 'rgba(150,72,28,0)']]); g.fillRect(rx, y + 9, 1.5, len);
+      }
+    };
+    flange(6, 26, 26); flange(6, 26, 98); flange(46, 36, 14); flange(46, 36, 106); flange(98, 22, 58);
+    // vanne rouge
+    g.strokeStyle = '#a8211b'; g.lineWidth = 3.5; g.beginPath(); g.arc(64, 62, 13, 0, 7); g.stroke();
+    g.lineWidth = 2; for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; g.beginPath(); g.moveTo(64, 62); g.lineTo(64 + Math.cos(a) * 13, 62 + Math.sin(a) * 13); g.stroke(); }
+    g.strokeStyle = '#e05a4e'; g.lineWidth = 1; g.beginPath(); g.arc(64, 62, 14, 3.6, 4.8); g.stroke();
+    ell(g, '#6e1510', 64, 62, 4.5, 4.5); ell(g, '#c9433a', 63, 61, 1.5, 1.5);
+    // plaque « EAU −1 »
+    rr(g, '#d8b23a', 50, 80, 28, 10, 2); g.fillStyle = '#1a1208'; g.font = 'bold 7px monospace'; g.fillText('EAU -1', 52, 88);
+    // condensation : gouttes bleutées le long des tuyaux
+    for (let k = 0; k < 40; k++) { const x = [10 + r() * 18, 50 + r() * 28, 101 + r() * 16][k % 3], y = r() * s; g.fillStyle = 'rgba(140,200,240,0.55)'; g.fillRect(x, y, 1, 2 + r() * 3); }
+  }, 12, true);
+  // Bulle de croissance ×100 : serre grillagée, feuillage rose-violet sous les rampes de culture (illustration C01)
   TEX.bubble = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#4b505b'; g.fillRect(0, 0, s, s);
-    const gr = g.createLinearGradient(0, 0, s, 0);
-    gr.addColorStop(0, '#0d3a20'); gr.addColorStop(0.5, '#2fb865'); gr.addColorStop(1, '#0d3a20');
-    g.fillStyle = gr; g.fillRect(4, 8, 56, 48);
-    g.strokeStyle = '#0a2a14'; g.lineWidth = 1;
-    for (let i = 0; i < 9; i++) { const x = 8 + i * 6 + (r() * 3 | 0); g.beginPath(); g.moveTo(x, 56); g.lineTo(x + (r() * 4 - 2), 22 + r() * 14); g.stroke(); }
-    speckle(g, r, 90, ['#7cf0a0', '#1a6b38', '#b8ffcf'], s);
-    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(12, 10, 3, 44);
-    g.fillStyle = '#2b2f37'; g.fillRect(0, 0, s, 8); g.fillRect(0, 56, s, 8);
-    g.fillStyle = '#e8c84a'; g.font = 'bold 7px monospace'; g.fillText('×100', 4, 63);
-  }, 13);
-  // Panneaux blancs du laboratoire CT Corp
+    g.fillStyle = '#2b2e37'; g.fillRect(0, 0, s, s);
+    g.fillStyle = lg(g, 0, 16, 0, 108, [[0, '#6a4596'], [0.4, '#33194f'], [1, '#170b25']]); g.fillRect(12, 16, 104, 92);
+    g.fillStyle = rg(g, 64, 20, 4, 60, [[0, 'rgba(240,200,255,0.35)'], [1, 'rgba(240,200,255,0)']]); g.fillRect(12, 16, 104, 92);
+    // feuilles : ellipses orientées vers le haut, nervure centrale
+    const cols = ['#e9a0e6', '#c46ccb', '#9e4aa8', '#f4c4f0', '#b158b8'];
+    for (let i = 0; i < 34; i++) {
+      const x = 16 + r() * 96, y = 58 + r() * 48, L = 8 + r() * 12, a = -Math.PI / 2 + (r() - 0.5) * 2.2;
+      const cx = x + Math.cos(a) * L * 0.5, cy = y + Math.sin(a) * L * 0.5;
+      g.strokeStyle = '#4a2453'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y + 6); g.lineTo(x, y); g.stroke();
+      ell(g, cols[(r() * cols.length) | 0], cx, cy, L * 0.55, L * 0.22, a);
+      g.strokeStyle = 'rgba(110,30,120,0.8)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.stroke();
+    }
+    // rampe de culture lumineuse et brume
+    g.fillStyle = '#f6e3ff'; g.fillRect(16, 19, 96, 2);
+    g.fillStyle = lg(g, 0, 21, 0, 48, [[0, 'rgba(230,190,255,0.35)'], [1, 'rgba(230,190,255,0)']]); g.fillRect(12, 21, 104, 27);
+    for (let i = 0; i < 5; i++) ell(g, 'rgba(225,205,255,0.07)', 20 + r() * 88, 40 + r() * 50, 20 + r() * 20, 6 + r() * 6);
+    // grillage de la cage
+    g.fillStyle = 'rgba(18,16,26,0.45)';
+    for (let x = 12; x < 116; x += 9) g.fillRect(x, 16, 1, 92);
+    for (let y = 16; y < 108; y += 9) g.fillRect(12, y, 104, 1);
+    // reflets du verre et condensation
+    g.fillStyle = 'rgba(255,255,255,0.13)'; g.beginPath(); g.moveTo(26, 16); g.lineTo(40, 16); g.lineTo(22, 108); g.lineTo(12, 108); g.lineTo(12, 80); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.22)'; g.beginPath(); g.moveTo(44, 16); g.lineTo(47, 16); g.lineTo(29, 108); g.lineTo(26, 108); g.fill();
+    for (let i = 0; i < 70; i++) { g.fillStyle = 'rgba(235,225,255,0.55)'; g.fillRect(13 + r() * 102, 17 + r() * 90, 1, 1 + (r() * 3 | 0)); }
+    // cadre : montants, poutre et bac, rivetés
+    g.fillStyle = lg(g, 0, 0, 12, 0, [[0, '#1d2027'], [0.5, '#6f7785'], [1, '#2a2e36']]); g.fillRect(0, 0, 12, s);
+    g.fillStyle = lg(g, 116, 0, 128, 0, [[0, '#2a2e36'], [0.5, '#6f7785'], [1, '#1d2027']]); g.fillRect(116, 0, 12, s);
+    g.fillStyle = lg(g, 0, 0, 0, 16, [[0, '#7d8695'], [1, '#2a2e36']]); g.fillRect(0, 0, s, 16);
+    g.fillStyle = lg(g, 0, 108, 0, 128, [[0, '#3a2a22'], [0.3, '#24262d'], [1, '#121318']]); g.fillRect(0, 108, s, 20);
+    for (let y = 22; y < 108; y += 16) { rivet(g, 6, y); rivet(g, 122, y); }
+    for (let x = 20; x < 116; x += 16) rivet(g, x, 8);
+    rr(g, '#d8b23a', 46, 114, 36, 11, 2); g.fillStyle = '#1a1208'; g.font = 'bold 9px monospace'; g.fillText('×100', 53, 123);
+  }, 13, true);
+  // Panneaux blancs du laboratoire CT Corp : dalles laquées, bande bleue, grille d'aération, moniteur
   TEX.lab = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#c4c8cf'; g.fillRect(0, 0, s, s);
-    speckle(g, r, 300, ['#bcc0c8', '#cdd1d8', '#b3b7bf'], s);
-    g.fillStyle = '#8e949d'; for (let i = 0; i < s; i += 16) { g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1); }
-    g.fillStyle = '#1f6fb2'; g.fillRect(0, 40, s, 3);
-    g.fillStyle = '#0d1a14'; g.fillRect(36, 14, 20, 14); g.fillStyle = '#39d17a'; g.fillRect(38, 16, 10, 1); g.fillRect(38, 19, 14, 1); g.fillRect(38, 22, 7, 1);
-    g.fillStyle = '#1f6fb2'; g.font = 'bold 8px monospace'; g.fillText('CT', 6, 56);
-  }, 14);
+    g.fillStyle = lg(g, 0, 0, s, s, [[0, '#d9dde3'], [1, '#b7bcc4']]); g.fillRect(0, 0, s, s);
+    speckle(g, r, 500, ['#c7cbd2', '#d3d7dd', '#b2b6be'], s);
+    for (let i = 0; i < s; i += 32) {
+      g.fillStyle = '#868c96'; g.fillRect(i, 0, 1, s); g.fillRect(0, i, s, 1);
+      g.fillStyle = '#eef1f5'; g.fillRect(i + 1, 0, 1, s); g.fillRect(0, i + 1, s, 1);
+    }
+    g.fillStyle = lg(g, 0, 80, 0, 88, [[0, '#3d8fd6'], [1, '#174f85']]); g.fillRect(0, 80, s, 7);
+    rr(g, '#9aa0a9', 12, 18, 34, 20, 2); g.fillStyle = '#5d636d'; for (let y = 21; y < 36; y += 3) g.fillRect(15, y, 28, 1);
+    rr(g, '#2a2e35', 70, 22, 46, 34, 3); rr(g, '#0b1712', 73, 25, 40, 28, 2);
+    g.fillStyle = '#39d17a'; for (let k = 0; k < 6; k++) g.fillRect(76, 29 + k * 4, 8 + r() * 26, 1);
+    g.fillStyle = 'rgba(57,209,122,0.15)'; g.fillRect(73, 25, 40, 28);
+    g.fillStyle = '#1f6fb2'; g.font = 'bold 16px monospace'; g.fillText('CT', 12, 116);
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 120, s, 8);
+  }, 14, true);
   // Écran géant au symbole du cercle brisé (« Le symbole apparut. Sur chaque écran. »)
   TEX.screen = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#15121c'; g.fillRect(0, 0, s, s);
-    const gr = g.createRadialGradient(32, 32, 4, 32, 32, 34);
-    gr.addColorStop(0, '#5a3486'); gr.addColorStop(1, '#22133a');
-    g.fillStyle = gr; g.fillRect(4, 4, 56, 56);
-    drawSymbol(g, 32, 32, 19, 4, '#f0b84e');
-    g.fillStyle = 'rgba(0,0,0,0.18)'; for (let y = 4; y < 60; y += 2) g.fillRect(4, y, 56, 1);
-  }, 15);
-  // Portes coulissantes
+    g.fillStyle = lg(g, 0, 0, 0, s, [[0, '#2a2833'], [1, '#121118']]); g.fillRect(0, 0, s, s);
+    rr(g, '#08070c', 6, 6, 116, 116, 4);
+    g.fillStyle = rg(g, 64, 64, 6, 66, [[0, '#6b3f9e'], [0.6, '#2e1a4d'], [1, '#160c26']]); g.fillRect(9, 9, 110, 110);
+    g.globalAlpha = 0.35; drawSymbol(g, 64, 64, 38, 14, '#f0b84e'); g.globalAlpha = 1;
+    drawSymbol(g, 64, 64, 38, 7, '#f6c25a');
+    drawSymbol(g, 64, 64, 38, 2, '#fff1c8');
+    g.fillStyle = 'rgba(0,0,0,0.22)'; for (let y = 9; y < 119; y += 2) g.fillRect(9, y, 110, 1);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; g.beginPath(); g.moveTo(9, 9); g.lineTo(70, 9); g.lineTo(9, 60); g.fill();
+    ell(g, '#3cff8a', 116, 116, 1.5, 1.5);
+  }, 15, true);
+  // Portes coulissantes : deux battants, nervures rivetées, bandes de danger, voyant et clavier du verrou
   const door = (accent, glyph) => (g, r, s) => {
-    g.fillStyle = '#596070'; g.fillRect(0, 0, s, s);
-    speckle(g, r, 250, ['#525969', '#636a7a', '#4b5161'], s);
-    g.fillStyle = '#3a404c'; g.fillRect(31, 0, 2, s); g.fillRect(0, 10, s, 1); g.fillRect(0, 44, s, 1);
-    for (let x = -64; x < 64; x += 8) { g.fillStyle = '#e0b52a'; g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 4, 64); g.lineTo(x + 12, 52); g.lineTo(x + 8, 52); g.fill(); }
-    g.fillStyle = '#1b1d22'; g.fillRect(0, 50, s, 2);
+    g.fillStyle = lg(g, 0, 0, s, 0, [[0, '#4d5463'], [0.5, '#6a7282'], [1, '#4a5160']]); g.fillRect(0, 0, s, s);
+    speckle(g, r, 900, ['#535a69', '#646b7b', '#474e5c'], s);
+    g.fillStyle = '#2a2f39'; g.fillRect(62, 0, 4, s); g.fillStyle = '#8089a0'; g.fillRect(66, 0, 1, s);
+    for (const y of [18, 86]) {
+      g.fillStyle = lg(g, 0, y, 0, y + 8, [[0, '#8b93a4'], [1, '#3b414d']]); g.fillRect(0, y, s, 8);
+      for (let x = 8; x < s; x += 20) rivet(g, x, y + 4);
+    }
+    g.save(); g.beginPath(); g.rect(0, 100, s, 24); g.clip();
+    for (let x = -128; x < 128; x += 16) { g.fillStyle = '#e0b52a'; g.beginPath(); g.moveTo(x, 124); g.lineTo(x + 8, 124); g.lineTo(x + 32, 100); g.lineTo(x + 24, 100); g.fill(); }
+    g.restore();
+    g.fillStyle = '#16181d'; g.fillRect(0, 98, s, 2); g.fillRect(0, 124, s, 4);
     if (accent) {
-      g.fillStyle = accent; g.fillRect(29, 12, 6, 30);
-      g.fillStyle = '#111'; g.fillRect(44, 20, 10, 14); g.fillStyle = accent; g.fillRect(47, 23, 4, 3);
-      g.fillStyle = '#fff'; g.font = 'bold 8px monospace'; g.fillText(glyph, 8, 30);
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(56, 28, 16, 54);
+      g.fillStyle = accent; g.fillRect(59, 30, 10, 50);
+      g.globalAlpha = 0.35; g.fillRect(54, 26, 20, 58); g.globalAlpha = 1;
+      rr(g, '#111216', 86, 34, 26, 34, 3); g.fillStyle = '#2d313a';
+      for (let k = 0; k < 9; k++) g.fillRect(90 + (k % 3) * 7, 46 + ((k / 3) | 0) * 7, 5, 5);
+      ell(g, accent, 99, 39, 3, 2);
+      g.fillStyle = '#fff'; g.font = 'bold 18px monospace'; g.fillText(glyph, 18, 62);
     }
   };
-  TEX.door = makeTex(TS, door(null), 16);
-  TEX.doorBlue = makeTex(TS, door('#2f8cff', 'B'), 17);
-  TEX.doorRed = makeTex(TS, door('#ff3b3b', 'α'), 18);
-  // Mur éventré par les charges de Marcus : la nuit polonaise et la neige
+  TEX.door = makeTex(TS, door(null), 16, true);
+  TEX.doorBlue = makeTex(TS, door('#2f8cff', 'B'), 17, true);
+  TEX.doorRed = makeTex(TS, door('#ff3b3b', 'α'), 18, true);
+  // Mur éventré par les charges de Marcus : la nuit polonaise, la neige, les fers à béton tordus
   TEX.breach = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#3b3e48'; g.fillRect(0, 0, s, s);
-    speckle(g, r, 500, ['#34363f', '#43464f', '#2e3038'], s);
-    g.fillStyle = '#070b18'; g.beginPath(); g.moveTo(10, 6);
-    for (let a = 0; a < 6.28; a += 0.4) g.lineTo(32 + Math.cos(a) * (20 + r() * 8), 32 + Math.sin(a) * (20 + r() * 8));
-    g.closePath(); g.fill();
-    speckle(g, r, 60, ['#ffffff', '#cfd8e6'], s);
-    g.strokeStyle = '#8a6a4a'; g.lineWidth = 1; g.beginPath(); g.moveTo(8, 20); g.lineTo(30, 26); g.moveTo(40, 50); g.lineTo(60, 44); g.stroke();
-  }, 19);
+    drawConcrete(g, r, s);
+    g.fillStyle = rg(g, 64, 64, 30, 64, [[0, 'rgba(0,0,0,0.6)'], [1, 'rgba(0,0,0,0)']]); g.fillRect(0, 0, s, s);
+    const pts = []; for (let a = 0; a < 6.28; a += 0.3) pts.push([64 + Math.cos(a) * (36 + r() * 16), 64 + Math.sin(a) * (34 + r() * 16)]);
+    g.fillStyle = lg(g, 0, 10, 0, 118, [[0, '#0b1533'], [1, '#05070f']]); g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill();
+    g.save(); g.clip();
+    for (let i = 0; i < 90; i++) { g.fillStyle = r() < 0.7 ? '#ffffff' : '#cfd8e6'; g.fillRect(r() * s, r() * s, r() < 0.2 ? 2 : 1, r() < 0.2 ? 2 : 1); }
+    g.fillStyle = 'rgba(200,215,240,0.25)'; g.fillRect(0, 100, s, 28);
+    g.restore();
+    g.strokeStyle = '#9c6a3e'; g.lineWidth = 2;
+    for (const [x0, y0, x1, y1] of [[18, 40, 44, 50], [16, 70, 38, 66], [110, 52, 90, 60], [108, 86, 86, 80], [60, 12, 64, 30]]) { g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2, y0 + 6, x1, y1); g.stroke(); }
+    for (let i = 0; i < 10; i++) rr(g, '#2e3038', 20 + r() * 88, 108 + r() * 14, 4 + r() * 8, 3 + r() * 5, 1);
+  }, 19, true);
   // Sols
+  // Sols : caillebotis métallique (trous en relief, rouille, reflets humides) — motifs répétés sans couture
   TEX.grate = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#2a2d34'; g.fillRect(0, 0, s, s);
-    g.fillStyle = '#16181d'; for (let y = 2; y < s; y += 8) for (let x = 2; x < s; x += 8) g.fillRect(x, y, 5, 5);
-    speckle(g, r, 120, ['#3a3e47', '#202228'], s);
-  }, 21);
+    g.fillStyle = '#272a31'; g.fillRect(0, 0, s, s);
+    speckle(g, r, 500, ['#2f333b', '#1f2228', '#353a43'], s);
+    for (let y = 0; y < s; y += 16) for (let x = 0; x < s; x += 16) {
+      px(g, '#454b56', x + 2, y + 2, 13, 1); px(g, '#454b56', x + 2, y + 2, 1, 13);       // arête éclairée
+      px(g, '#0a0b0e', x + 3, y + 3, 11, 11);                                              // trou
+      if (r() < 0.35) px(g, '#16324a', x + 5 + (r() * 6 | 0), y + 6 + (r() * 6 | 0), 2, 1); // l'eau, en dessous
+      px(g, '#15171b', x + 15, y + 2, 1, 14); px(g, '#15171b', x + 2, y + 15, 14, 1);      // ombre
+    }
+    for (let i = 0; i < 7; i++) { const x = r() * s, y = r() * s, R = 6 + r() * 14;
+      wrap9(s, (dx, dy) => { g.fillStyle = rg(g, x + dx, y + dy, 0, R, [[0, 'rgba(120,58,24,0.4)'], [1, 'rgba(120,58,24,0)']]); g.fillRect(x + dx - R, y + dy - R, 2 * R, 2 * R); }); }
+    for (let i = 0; i < 4; i++) { const x = r() * s, y = r() * s;
+      wrap9(s, (dx, dy) => ell(g, 'rgba(170,130,230,0.09)', x + dx, y + dy, 14 + r() * 10, 5 + r() * 4)); }
+  }, 21, true);
+  // Eau du niveau -1 : profondeur, vaguelettes, caustiques, reflets violets des néons
   TEX.water = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#081624'; g.fillRect(0, 0, s, s);
-    g.strokeStyle = '#1d4a6e'; g.lineWidth = 1;
-    for (let i = 0; i < 10; i++) { const y = r() * s; g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(20, y - 4, 40, y + 4, 64, y); g.stroke(); }
-    speckle(g, r, 50, ['#4d8fc0', '#7b5aa8'], s);
-  }, 22);
+    g.fillStyle = '#06121d'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 6; i++) { const x = r() * s, y = r() * s, R = 18 + r() * 24;
+      wrap9(s, (dx, dy) => { g.fillStyle = rg(g, x + dx, y + dy, 0, R, [[0, 'rgba(24,66,104,0.55)'], [1, 'rgba(24,66,104,0)']]); g.fillRect(x + dx - R, y + dy - R, 2 * R, 2 * R); }); }
+    const wave = (y, amp, k, ph, col, lw) => {
+      g.strokeStyle = col; g.lineWidth = lw;
+      for (const dy of [-s, 0, s]) { g.beginPath();
+        for (let x = 0; x <= s; x += 2) { const yy = y + dy + Math.sin(x / s * Math.PI * 2 * k + ph) * amp; if (x) g.lineTo(x, yy); else g.moveTo(x, yy); }
+        g.stroke(); }
+    };
+    for (let i = 0; i < 12; i++) wave(r() * s, 2 + r() * 3, 1 + (r() * 3 | 0), r() * 6.28, 'rgba(70,140,195,0.45)', 1);
+    for (let i = 0; i < 6; i++) wave(r() * s, 1.5 + r() * 2, 2 + (r() * 2 | 0), r() * 6.28, 'rgba(150,210,245,0.35)', 0.8);
+    for (let i = 0; i < 5; i++) { const x = r() * s, y = r() * s;
+      wrap9(s, (dx, dy) => ell(g, 'rgba(160,105,235,0.16)', x + dx, y + dy, 10 + r() * 8, 3 + r() * 3)); }
+    speckle(g, r, 90, ['#a8d8f8', '#7a5cc0'], s);
+  }, 22, true);
   TEX.snow = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#c6d0e0'; g.fillRect(0, 0, s, s);
-    speckle(g, r, 600, ['#e8eef8', '#aab6ca', '#ffffff'], s);
-  }, 23);
+    g.fillStyle = '#c3cee0'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 8; i++) { const x = r() * s, y = r() * s, rx = 16 + r() * 22, ry = 6 + r() * 8;
+      wrap9(s, (dx, dy) => { ell(g, 'rgba(150,168,200,0.35)', x + dx, y + dy + 3, rx, ry); ell(g, 'rgba(240,245,252,0.75)', x + dx, y + dy, rx, ry); }); }
+    speckle(g, r, 2200, ['#e8eef8', '#aab6ca', '#ffffff', '#d4ddeb'], s);
+  }, 23, true);
   // Plafonds
   TEX.ceil = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#17181e'; g.fillRect(0, 0, s, s);
-    g.fillStyle = '#0e0f13'; g.fillRect(0, 0, s, 1); g.fillRect(0, 0, 1, s);
-    speckle(g, r, 80, ['#1e2027', '#121318'], s);
-  }, 31);
+    drawCeil(g, r, s);
+    g.fillStyle = '#0a0b0e'; g.fillRect(0, 92, s, 5); g.fillStyle = '#2b2f38'; g.fillRect(0, 92, s, 1); // chemin de câbles
+  }, 31, true);
   TEX.ceilLight = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#17181e'; g.fillRect(0, 0, s, s);
-    g.fillStyle = '#5b6f8f'; g.fillRect(8, 26, 48, 12); g.fillStyle = '#c9dcf5'; g.fillRect(10, 29, 44, 6);
-  }, 32);
+    drawCeil(g, r, s);
+    g.fillStyle = rg(g, 64, 64, 10, 60, [[0, 'rgba(160,190,230,0.3)'], [1, 'rgba(160,190,230,0)']]); g.fillRect(0, 0, s, s);
+    rr(g, '#4f5f78', 14, 50, 100, 28, 3); rr(g, '#c9dcf5', 18, 56, 92, 16, 2); g.fillStyle = '#f4f9ff'; g.fillRect(20, 62, 88, 4);
+  }, 32, true);
   TEX.ceilLab = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#8f949c'; g.fillRect(0, 0, s, s);
-    g.fillStyle = '#767b83'; g.fillRect(0, 0, s, 1); g.fillRect(0, 0, 1, s);
-    g.fillStyle = '#eef4ff'; g.fillRect(12, 12, 40, 40);
-  }, 33);
+    g.fillStyle = '#8f949c'; g.fillRect(0, 0, s, s); speckle(g, r, 400, ['#878c94', '#989da5'], s);
+    g.fillStyle = '#6e737b'; g.fillRect(0, 0, s, 2); g.fillRect(0, 0, 2, s);
+    rr(g, '#c9d1dc', 22, 22, 84, 84, 2); g.fillStyle = lg(g, 26, 26, 102, 102, [[0, '#ffffff'], [1, '#dfe9f7']]); g.fillRect(26, 26, 76, 76);
+    g.fillStyle = 'rgba(150,170,200,0.25)'; for (let i = 26; i < 102; i += 8) { g.fillRect(i, 26, 1, 76); g.fillRect(26, i, 76, 1); }
+  }, 33, true);
   TEX.ceilPipes = makeTex(TS, (g, r, s) => {
-    g.fillStyle = '#101216'; g.fillRect(0, 0, s, s);
-    g.fillStyle = '#2b3038'; g.fillRect(0, 10, s, 7); g.fillRect(0, 40, s, 5);
-    speckle(g, r, 40, ['#3f7fb0'], s);
-  }, 34);
+    g.fillStyle = '#0f1115'; g.fillRect(0, 0, s, s); speckle(g, r, 300, ['#161920', '#0b0c10'], s);
+    for (const [y, h] of [[18, 16], [74, 11]]) {
+      g.fillStyle = lg(g, 0, y, 0, y + h, [[0, '#121418'], [0.4, '#7a8492'], [1, '#121418']]); g.fillRect(0, y, s, h);
+      for (let x = 10; x < s; x += 40) { g.fillStyle = '#5d6673'; g.fillRect(x, y - 2, 6, h + 4); }
+    }
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(110,170,220,0.6)'; g.fillRect(r() * s, 34 + r() * 4, 1, 2); }
+  }, 34, true);
   TEX.sky = makeTex(TS, (g, r, s) => {
     g.fillStyle = '#060a17'; g.fillRect(0, 0, s, s);
-    speckle(g, r, 40, ['#ffffff', '#9fb0d0'], s);
-  }, 35);
+    for (let i = 0; i < 3; i++) { const x = r() * s, y = r() * s;
+      wrap9(s, (dx, dy) => { g.fillStyle = rg(g, x + dx, y + dy, 0, 40, [[0, 'rgba(40,50,90,0.35)'], [1, 'rgba(40,50,90,0)']]); g.fillRect(x + dx - 40, y + dy - 40, 80, 80); }); }
+    speckle(g, r, 120, ['#ffffff', '#9fb0d0', '#e0e8ff'], s);
+  }, 35, true);
 }
 
 /* ==========================================================================
@@ -536,101 +662,202 @@ function buildTextures() {
 const SPR = {};
 function px(g, c, x, y, w, h) { g.fillStyle = c; g.fillRect(x, y, w, h); }
 function disc(g, c, x, y, r) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
-function overlay(g, c) { g.globalCompositeOperation = 'source-atop'; px(g, c, 0, 0, 64, 64); g.globalCompositeOperation = 'source-over'; }
+function overlay(g, c) { g.globalCompositeOperation = 'source-atop'; px(g, c, 0, 0, 128, 128); g.globalCompositeOperation = 'source-over'; }
 
-// Agent Aegis-CD : armure blanche, visière noire barrée de rouge
+// Agent Aegis-CD (128 px) : armure blanche en plaques, visière noire barrée de rouge, fusil pointé sur Kael
 const agentFrame = f => g => {
+  const plate = lg(g, 36, 0, 92, 0, [[0, '#ffffff'], [0.6, '#cfd4dc'], [1, '#868d99']]);
   if (f === 4) { // neutralisé, à terre
-    px(g, '#e4e7ec', 14, 52, 30, 8); px(g, '#b9bec7', 14, 58, 30, 2); px(g, '#c8282e', 22, 54, 10, 2);
-    disc(g, '#eef0f3', 50, 55, 6); px(g, '#111318', 47, 53, 6, 3); px(g, '#1f2228', 6, 59, 14, 3);
+    ell(g, 'rgba(0,0,0,0.4)', 64, 121, 56, 6);
+    rr(g, '#22252c', 8, 106, 42, 12, 5); rr(g, '#121318', 4, 104, 10, 14, 3);
+    rr(g, plate, 42, 99, 50, 19, 7); px(g, '#c8282e', 46, 106, 42, 3);
+    ell(g, lg(g, 94, 0, 118, 0, [[0, '#ffffff'], [1, '#9aa1ad']]), 106, 108, 13, 11);
+    rr(g, '#0c0d10', 98, 103, 15, 8, 3); px(g, '#ff3344', 100, 106, 11, 1);
+    rr(g, '#16181d', 22, 92, 36, 6, 2);
     return;
   }
-  const s = f === 1 ? 2 : 0;
-  px(g, 'rgba(0,0,0,0.35)', 18, 60, 28, 3);
-  px(g, '#2b2f38', 23 - s, 40, 7, 20); px(g, '#2b2f38', 34 + s, 40, 7, 20);
-  px(g, '#dfe3e8', 23 - s, 44, 7, 6); px(g, '#dfe3e8', 34 + s, 44, 7, 6);
-  px(g, '#15171b', 22 - s, 58, 9, 4); px(g, '#15171b', 33 + s, 58, 9, 4);
-  px(g, '#e4e7ec', 20, 20, 24, 21); px(g, '#b9bec7', 38, 20, 6, 21);
-  px(g, '#c8282e', 22, 25, 16, 2); px(g, '#2b2f38', 20, 39, 24, 3);
-  px(g, '#d5d9df', 15, 22, 6, 15); px(g, '#d5d9df', 43, 22, 6, 15);
-  px(g, '#1f2228', 17, 31, 30, 5); px(g, '#3a3f48', 27, 29, 8, 3);
-  disc(g, '#eef0f3', 32, 13, 8); px(g, '#111318', 25, 10, 14, 6); px(g, '#ff3344', 26, 12, 12, 1);
-  if (f === 2) { disc(g, '#fff6c0', 32, 33, 6); disc(g, '#ffc23a', 32, 33, 3); }
+  const s = f === 1 ? 4 : f === 5 ? -4 : 0; // 1 et 5 : foulées gauche/droite, 6 : passage
+  ell(g, 'rgba(0,0,0,0.38)', 64, 122, 30, 5);
+  // jambes
+  rr(g, '#20232a', 45 - s, 78, 15, 42, 4); rr(g, '#20232a', 68 + s, 78, 15, 42, 4);
+  rr(g, plate, 44 - s, 84, 17, 13, 4); rr(g, plate, 67 + s, 84, 17, 13, 4);
+  rr(g, plate, 45 - s, 100, 15, 13, 4); rr(g, plate, 68 + s, 100, 15, 13, 4);
+  ell(g, '#aeb4bf', 52.5 - s, 98, 4.5, 3.5); ell(g, '#aeb4bf', 75.5 + s, 98, 4.5, 3.5);
+  rr(g, '#111216', 43 - s, 113, 19, 10, 3); rr(g, '#111216', 66 + s, 113, 19, 10, 3);
+  // torse : sous-combinaison, plastron, bande rouge, ventrale, ceinture
+  rr(g, '#20232a', 44, 38, 40, 42, 6);
+  rr(g, plate, 40, 34, 48, 30, 9);
+  rr(g, 'rgba(255,255,255,0.55)', 46, 37, 15, 3, 1);
+  px(g, 'rgba(255,50,64,0.3)', 41, 46, 46, 8); px(g, '#d0262e', 41, 49, 46, 3);
+  g.fillStyle = '#2b2f38'; g.beginPath(); g.moveTo(58, 54); g.lineTo(70, 54); g.lineTo(70, 59); g.lineTo(64, 63); g.lineTo(58, 59); g.fill(); // écu Aegis
+  rr(g, plate, 46, 64, 36, 10, 4);
+  rr(g, '#2a2d35', 42, 74, 44, 6, 2); px(g, '#3d414b', 47, 75, 9, 4); px(g, '#3d414b', 72, 75, 9, 4);
+  // épaulières et bras qui tiennent le fusil
+  ell(g, plate, 38, 40, 11, 9); ell(g, plate, 90, 40, 11, 9);
+  rr(g, '#20232a', 29, 44, 12, 24, 5); rr(g, '#20232a', 87, 44, 12, 24, 5);
+  rr(g, plate, 29, 54, 13, 12, 4); rr(g, plate, 86, 54, 13, 12, 4);
+  rr(g, '#15171c', 44, 60, 40, 15, 4); rr(g, '#2b2f38', 48, 56, 32, 6, 2); px(g, '#4a505c', 50, 57, 28, 1);
+  ell(g, '#08090b', 64, 67.5, 6.5, 6.5); ell(g, '#3a3f48', 64, 67.5, 4.5, 4.5); ell(g, '#000', 64, 67.5, 2.6, 2.6);
+  rr(g, '#16181d', 35, 62, 13, 11, 4); rr(g, '#16181d', 80, 62, 13, 11, 4);
+  // casque, visière noire, fente rouge
+  rr(g, '#b3b9c3', 56, 31, 16, 6, 2);
+  ell(g, lg(g, 49, 0, 79, 0, [[0, '#ffffff'], [0.6, '#d6dbe2'], [1, '#8b929e']]), 64, 20, 15, 17);
+  px(g, '#9aa1ad', 63, 4, 2, 10);
+  rr(g, '#0b0c0f', 50, 15, 28, 13, 6);
+  px(g, 'rgba(255,40,60,0.35)', 51, 19, 26, 5); px(g, '#ff3344', 52, 21, 24, 1.5);
+  px(g, 'rgba(255,255,255,0.35)', 54, 16, 9, 1);
+  if (f === 2) { // tir
+    g.fillStyle = rg(g, 64, 67, 1, 24, [[0, 'rgba(255,255,255,1)'], [0.3, 'rgba(255,226,120,0.9)'], [1, 'rgba(255,170,40,0)']]); g.fillRect(36, 40, 56, 56);
+  }
   if (f === 3) overlay(g, 'rgba(255,40,40,0.45)');
 };
-// Drone ARGUS : disque sombre, un grand œil violet (l'IA d'observation de CT Corp)
+// Drone ARGUS (128 px) : coque sombre, quatre rotors, grand œil violet (l'IA d'observation de CT Corp)
 const droneFrame = f => g => {
-  if (f === 3) { // abattu
-    g.fillStyle = '#2a2d36'; g.beginPath(); g.ellipse(32, 57, 18, 5, 0.15, 0, 7); g.fill();
-    px(g, '#ffd36a', 22, 52, 2, 2); px(g, '#9be7ff', 40, 50, 2, 2); px(g, '#3c1f55', 30, 55, 6, 3);
+  if (f === 3) { // abattu : épave au sol, étincelles
+    ell(g, 'rgba(0,0,0,0.4)', 64, 120, 40, 6);
+    ell(g, lg(g, 0, 104, 0, 122, [[0, '#4a5060'], [1, '#1c1f27']]), 64, 113, 36, 9, 0.12);
+    rr(g, '#2a2e38', 24, 106, 22, 4, 1); rr(g, '#2a2e38', 86, 112, 20, 4, 1);
+    ell(g, '#3c1f55', 62, 112, 7, 4); ell(g, '#6b3f9e', 62, 111, 3, 2);
+    for (const [x, y, c] of [[44, 100, '#ffd36a'], [80, 98, '#9be7ff'], [70, 104, '#ffffff'], [52, 96, '#ffb347']]) { g.fillStyle = c; g.fillRect(x, y, 2, 2); }
     return;
   }
-  const w = f === 1 ? 4 : 11;
-  px(g, '#3c4150', 12, 22, 40, 3);
-  px(g, '#9aa3b5', 13 - w, 19, w * 2, 2); px(g, '#9aa3b5', 51 - w, 19, w * 2, 2);
-  g.fillStyle = '#2a2d36'; g.beginPath(); g.ellipse(32, 30, 17, 9, 0, 0, 7); g.fill();
-  g.fillStyle = '#3c4150'; g.beginPath(); g.ellipse(32, 25, 10, 5, 0, Math.PI, 0); g.fill();
-  disc(g, '#120a1e', 32, 31, 6); disc(g, f === 2 ? '#ffffff' : '#b44dff', 32, 31, 3.5); px(g, '#ffffff', 30, 29, 1, 1);
-  px(g, '#ff3344', 21, 33, 2, 1); px(g, '#ff3344', 41, 33, 2, 1);
-  if (f === 2) { g.fillStyle = 'rgba(180,77,255,0.5)'; g.beginPath(); g.arc(32, 31, 11, 0, 7); g.fill(); }
+  const spin = f === 1 ? 6 : 22;
+  for (const x of [22, 106]) { // bras et rotors
+    g.fillStyle = lg(g, 0, 40, 0, 46, [[0, '#5d6575'], [1, '#262a33']]); g.fillRect(Math.min(x, 64), 40, Math.abs(64 - x), 5);
+    rr(g, '#1d2028', x - 5, 34, 10, 10, 2);
+    ell(g, 'rgba(170,180,200,0.45)', x, 33, spin, 2.5); ell(g, 'rgba(220,225,235,0.8)', x, 33, spin * 0.6, 1);
+  }
+  ell(g, lg(g, 0, 36, 0, 74, [[0, '#5a6272'], [0.5, '#2c3039'], [1, '#14161b']]), 64, 56, 32, 18);   // coque
+  ell(g, lg(g, 0, 34, 0, 50, [[0, '#8a93a4'], [1, '#3c4150']]), 64, 44, 18, 8);                         // dôme
+  px(g, '#c9ced6', 54, 39, 10, 1);
+  g.fillStyle = rg(g, 64, 60, 2, 18, [[0, f === 2 ? 'rgba(255,255,255,0.9)' : 'rgba(180,77,255,0.65)'], [1, 'rgba(180,77,255,0)']]); g.fillRect(44, 40, 40, 40);
+  ell(g, '#0b0712', 64, 60, 11, 11); ell(g, f === 2 ? '#ffffff' : '#b44dff', 64, 60, 7, 7); ell(g, '#2a1240', 64, 60, 3, 3);
+  px(g, '#ffffff', 60, 56, 2, 2);
+  ell(g, '#ff3344', 38, 60, 2, 1.5); ell(g, '#ff3344', 90, 60, 2, 1.5);
+  rr(g, '#1c1f27', 56, 72, 16, 6, 2); ell(g, '#9be7ff', 64, 76, 2, 1.5);                                  // capteur ventral
+  if (f === 2) { g.fillStyle = rg(g, 64, 60, 4, 30, [[0, 'rgba(180,77,255,0.6)'], [1, 'rgba(180,77,255,0)']]); g.fillRect(30, 26, 68, 68); }
 };
-// Technicien en combinaison stérile (comme ceux du prologue)
+// Technicien en combinaison stérile (128 px), tablette à la main — fuit pour donner l'alerte
 const techFrame = f => g => {
-  if (f === 4) { px(g, '#f2f4f6', 12, 54, 34, 7); disc(g, '#f2f4f6', 50, 56, 6); px(g, '#9fd3e6', 47, 54, 5, 3); return; }
-  px(g, 'rgba(0,0,0,0.3)', 20, 60, 24, 3);
-  const s = f === 1 ? 3 : f === 2 ? -3 : 0;
-  px(g, '#e9ecef', 24 + s, 40, 7, 21); px(g, '#e9ecef', 33 - s, 40, 7, 21);
-  px(g, '#c9ced4', 24 + s, 57, 7, 4); px(g, '#c9ced4', 33 - s, 57, 7, 4);
-  px(g, '#f2f4f6', 21, 19, 22, 23); px(g, '#d3d8de', 37, 19, 6, 23);
-  if (f === 3) { px(g, '#f2f4f6', 15, 4, 6, 18); px(g, '#f2f4f6', 43, 4, 6, 18); } // mains en l'air
-  else { px(g, '#e9ecef', 16, 21, 6, 16); px(g, '#e9ecef', 42, 21, 6, 16); px(g, '#2a2f38', 40, 30, 8, 10); px(g, '#39d17a', 41, 31, 6, 6); }
-  disc(g, '#f2f4f6', 32, 12, 9); px(g, '#9fd3e6', 26, 9, 12, 7); px(g, '#d6f2fb', 27, 10, 4, 2);
-  px(g, '#c8282e', 22, 24, 4, 4);
+  const suit = lg(g, 40, 0, 90, 0, [[0, '#ffffff'], [0.6, '#e2e6eb'], [1, '#a9b0ba']]);
+  if (f === 4) { // à terre
+    ell(g, 'rgba(0,0,0,0.35)', 64, 121, 54, 6);
+    rr(g, suit, 18, 104, 76, 16, 7); ell(g, suit, 104, 110, 12, 11); rr(g, '#8fcfe6', 98, 105, 11, 7, 3);
+    rr(g, '#16241c', 30, 96, 18, 12, 2); px(g, '#39d17a', 32, 98, 14, 8);
+    return;
+  }
+  ell(g, 'rgba(0,0,0,0.3)', 64, 122, 26, 5);
+  const s = f === 1 ? 6 : f === 2 ? -6 : 0;
+  rr(g, suit, 47 + s, 80, 14, 42, 4); rr(g, suit, 67 - s, 80, 14, 42, 4);
+  rr(g, '#c9ced4', 46 + s, 114, 16, 9, 3); rr(g, '#c9ced4', 66 - s, 114, 16, 9, 3);
+  rr(g, suit, 42, 38, 44, 46, 8);
+  px(g, '#b8bec7', 63, 40, 2, 42); rr(g, '#c8282e', 46, 46, 8, 8, 1); px(g, '#ffffff', 48, 49, 4, 1);
+  if (f === 3) { // mains en l'air
+    rr(g, suit, 29, 6, 12, 40, 5); rr(g, suit, 87, 6, 12, 40, 5);
+    ell(g, '#e9edf1', 35, 6, 6, 6); ell(g, '#e9edf1', 93, 6, 6, 6);
+  } else {
+    rr(g, suit, 31, 42, 12, 34, 5); rr(g, suit, 85, 42, 12, 32, 5);
+    rr(g, '#2a2f38', 80, 58, 20, 24, 3); rr(g, '#0b1712', 83, 61, 14, 18, 2);
+    g.fillStyle = '#39d17a'; for (let k = 0; k < 4; k++) g.fillRect(85, 64 + k * 4, 6 + (k * 3) % 8, 1);
+  }
+  ell(g, suit, 64, 22, 17, 18);
+  rr(g, lg(g, 0, 14, 0, 32, [[0, '#d6f2fb'], [1, '#6fb4cf']]), 52, 14, 24, 16, 6);
+  px(g, 'rgba(255,255,255,0.7)', 55, 16, 8, 2);
+  g.fillStyle = 'rgba(40,60,70,0.55)'; g.fillRect(58, 22, 3, 2); g.fillRect(67, 22, 3, 2);
 };
-// Compressé sous Tissage : vieilli par le temps compressé, yeux violets pilotés à distance
+// Compressé sous Tissage (128 px) : vieilli, yeux violets, piloté par des fils violets ; libéré : halo doré, plus de fils
 const compFrame = f => g => {
-  if (f === 3) { g.fillStyle = 'rgba(240,184,78,0.35)'; g.beginPath(); g.arc(32, 30, 26, 0, 7); g.fill(); } // libéré : halo doré
-  px(g, 'rgba(0,0,0,0.3)', 20, 60, 24, 3);
-  const s = f === 1 ? 2 : 0;
-  px(g, '#4d5259', 24 - s, 40, 7, 21); px(g, '#4d5259', 33 + s, 40, 7, 21);
-  px(g, '#c9b8a6', 24 - s, 59, 7, 3); px(g, '#c9b8a6', 33 + s, 59, 7, 3);
-  px(g, '#5b6068', 21, 20, 22, 22); px(g, '#4a4f56', 21, 30, 22, 2); px(g, '#d8d0c4', 30, 22, 4, 3);
-  if (f === 2) { px(g, '#5b6068', 15, 22, 8, 6); px(g, '#5b6068', 41, 22, 8, 6); px(g, '#c9b8a6', 11, 22, 5, 6); px(g, '#c9b8a6', 48, 22, 5, 6); }
-  else { px(g, '#5b6068', 16, 22, 6, 16); px(g, '#5b6068', 42, 22, 6, 16); px(g, '#c9b8a6', 16, 37, 6, 4); px(g, '#c9b8a6', 42, 37, 6, 4); }
-  disc(g, '#c9b8a6', 32, 12, 8);
-  px(g, '#e6e6e6', 24, 4, 16, 5); px(g, '#e6e6e6', 24, 4, 3, 9); px(g, '#e6e6e6', 37, 4, 3, 9); px(g, '#8f7d6c', 27, 17, 10, 1);
-  const eye = f === 3 ? '#2a1d12' : '#e0a8ff';
-  px(g, eye, 28, 11, 3, 2); px(g, eye, 34, 11, 3, 2);
-  if (f !== 3) px(g, 'rgba(199,125,255,0.45)', 26, 10, 13, 4);
+  const freed = f === 3, reach = f === 2, s = f === 1 ? 4 : f === 4 ? -4 : 0; // 1 et 4 : foulées, 5 : passage
+  if (freed) { g.fillStyle = rg(g, 64, 56, 4, 62, [[0, 'rgba(240,184,78,0.45)'], [1, 'rgba(240,184,78,0)']]); g.fillRect(0, 0, 128, 128); }
+  else { // les fils du Tissage : quelqu'un tire les ficelles
+    g.strokeStyle = 'rgba(199,125,255,0.6)'; g.lineWidth = 1;
+    for (const [x1, y1, x0] of [[58, 8, 44], [70, 8, 84], [reach ? 44 : 37, reach ? 54 : 80, 20], [reach ? 84 : 91, reach ? 54 : 80, 108]]) {
+      g.beginPath(); g.moveTo(x0, 0); g.lineTo(x1, y1); g.stroke();
+    }
+  }
+  ell(g, 'rgba(0,0,0,0.32)', 64, 122, 28, 5);
+  const cloth = lg(g, 40, 0, 90, 0, [[0, '#7b8089'], [0.5, '#5a5f68'], [1, '#363a41']]);
+  // jambes et chaussures usées
+  rr(g, '#3b3e45', 47 - s, 80, 14, 40, 3); rr(g, '#3b3e45', 67 + s, 80, 14, 40, 3);
+  px(g, '#2b2e34', 53 - s, 84, 2, 32); px(g, '#2b2e34', 73 + s, 84, 2, 32);
+  rr(g, '#2a221c', 45 - s, 115, 18, 8, 3); rr(g, '#2a221c', 65 + s, 115, 18, 8, 3);
+  // veste de travail
+  rr(g, cloth, 42, 36, 44, 48, 7);
+  px(g, '#2c2f35', 63, 40, 2, 44); px(g, '#cfc5b4', 57, 36, 14, 6); px(g, '#a99f8e', 63, 36, 2, 6);
+  rr(g, '#4a4e56', 46, 60, 12, 8, 2); rr(g, '#4a4e56', 70, 60, 12, 8, 2);
+  if (reach) { // bras tendus vers Kael
+    rr(g, cloth, 30, 40, 15, 15, 5); rr(g, cloth, 83, 40, 15, 15, 5);
+    rr(g, cloth, 35, 46, 17, 12, 5); rr(g, cloth, 76, 46, 17, 12, 5);
+    ell(g, '#c7b09a', 44, 56, 8, 7); ell(g, '#c7b09a', 84, 56, 8, 7);
+    g.strokeStyle = '#8f7b68'; g.lineWidth = 1; for (const x of [40, 44, 48, 80, 84, 88]) { g.beginPath(); g.moveTo(x, 55); g.lineTo(x, 61); g.stroke(); }
+  } else {
+    rr(g, cloth, 31, 40, 12, 38, 5); rr(g, cloth, 85, 40, 12, 38, 5);
+    ell(g, '#c7b09a', 37, 80, 5, 6); ell(g, '#c7b09a', 91, 80, 5, 6);
+  }
+  // tête vieillie, cheveux blancs en bataille
+  rr(g, '#b49e88', 58, 28, 12, 9, 2);
+  ell(g, lg(g, 52, 0, 76, 0, [[0, '#ddc9b4'], [0.6, '#c4ac96'], [1, '#927e6a']]), 64, 19, 12, 14);
+  ell(g, '#ecebe6', 64, 7, 13, 6); ell(g, '#ecebe6', 53, 12, 4, 8); ell(g, '#ecebe6', 75, 12, 4, 8);
+  for (const x of [52, 57, 63, 69, 75]) px(g, '#f8f7f3', x, 1 + (x % 3), 1, 6);
+  px(g, '#8f7b68', 58, 12, 12, 1); px(g, '#8f7b68', 57, 26, 3, 1); px(g, '#8f7b68', 68, 26, 3, 1); px(g, '#7d6a58', 60, 27, 8, 1);
+  if (freed) { px(g, '#2a1d12', 57, 18, 4, 2); px(g, '#2a1d12', 67, 18, 4, 2); }
+  else {
+    g.fillStyle = rg(g, 64, 19, 1, 12, [[0, 'rgba(199,125,255,0.55)'], [1, 'rgba(199,125,255,0)']]); g.fillRect(50, 8, 28, 22);
+    px(g, '#f2d2ff', 57, 18, 4, 2); px(g, '#f2d2ff', 67, 18, 4, 2);
+    ell(g, '#c77dff', 54, 13, 2, 2); ell(g, 'rgba(199,125,255,0.4)', 54, 13, 4, 4); // marque violette à la tempe
+  }
 };
-// Tadeusz Cieślak (TC-07), ancien charpentier, figure paternelle de Kael
+// Tadeusz Cieślak (TC-07), ancien charpentier, figure paternelle de Kael (128 px)
 const tadeuszFrame = g => {
-  px(g, 'rgba(0,0,0,0.3)', 20, 60, 24, 3);
-  px(g, '#3d3a36', 24, 40, 7, 21); px(g, '#3d3a36', 33, 40, 7, 21); px(g, '#2b2622', 23, 58, 9, 4); px(g, '#2b2622', 32, 58, 9, 4);
-  px(g, '#5a4a3a', 20, 20, 24, 22); px(g, '#5a4a3a', 15, 22, 6, 16); px(g, '#5a4a3a', 43, 22, 6, 16);
-  px(g, '#c9a58a', 15, 37, 6, 4); px(g, '#c9a58a', 43, 37, 6, 4);
-  px(g, '#e8e0d0', 23, 24, 12, 6); g.fillStyle = '#2b2622'; g.font = 'bold 5px monospace'; g.fillText('TC-07', 23, 29);
-  disc(g, '#c9a58a', 32, 12, 8); px(g, '#d9d9d9', 25, 14, 14, 8); px(g, '#d9d9d9', 24, 4, 16, 3);
-  px(g, '#2a1d12', 28, 11, 2, 2); px(g, '#2a1d12', 34, 11, 2, 2);
+  ell(g, 'rgba(0,0,0,0.3)', 64, 122, 26, 5);
+  const jacket = lg(g, 40, 0, 90, 0, [[0, '#7a6450'], [0.5, '#5c4a3a'], [1, '#3a2e24']]);
+  rr(g, '#3d3a36', 47, 80, 14, 40, 3); rr(g, '#3d3a36', 67, 80, 14, 40, 3);
+  rr(g, '#2b2622', 45, 115, 18, 8, 3); rr(g, '#2b2622', 65, 115, 18, 8, 3);
+  rr(g, jacket, 40, 38, 48, 46, 8);
+  px(g, '#2f251d', 63, 40, 2, 44); rr(g, '#4a3c2f', 45, 62, 14, 10, 2); rr(g, '#4a3c2f', 69, 62, 14, 10, 2);
+  rr(g, '#e8e0d0', 45, 46, 22, 11, 1); g.fillStyle = '#2b2622'; g.font = 'bold 9px monospace'; g.fillText('TC-07', 46, 55);
+  rr(g, jacket, 29, 42, 13, 34, 5); rr(g, jacket, 86, 42, 13, 34, 5);
+  ell(g, '#c9a58a', 35, 78, 6, 6); ell(g, '#c9a58a', 93, 78, 6, 6);
+  rr(g, '#b8957a', 58, 28, 12, 9, 2);
+  ell(g, lg(g, 52, 0, 76, 0, [[0, '#dcb89c'], [1, '#a5826a']]), 64, 20, 12, 14);
+  ell(g, '#dcdcdc', 64, 28, 12, 9); ell(g, '#c9a58a', 64, 24, 6, 3);                          // barbe grise
+  ell(g, '#e6e6e6', 64, 8, 13, 5);
+  px(g, '#2a1d12', 58, 17, 3, 2); px(g, '#2a1d12', 67, 17, 3, 2); px(g, '#8f6f58', 57, 14, 5, 1); px(g, '#8f6f58', 66, 14, 5, 1);
+  px(g, '#8a6a52', 60, 25, 8, 1);
 };
-// Objets (dessinés dans le bas de la texture pour reposer au sol)
+// Objets (128 px), posés au sol dans le bas de l'image
 const ITEM_DRAW = {
-  stab: g => { px(g, '#d9e3ea', 28, 40, 8, 3); px(g, '#3fd07a', 27, 43, 10, 17); px(g, '#b8ffcf', 28, 44, 2, 14); px(g, '#ffffff', 28, 50, 8, 3); px(g, '#1b5e37', 29, 51, 6, 1); },
-  cellEM: g => { px(g, '#1d2b44', 22, 46, 20, 14); px(g, '#8aa0c0', 28, 43, 8, 3); px(g, '#2f8cff', 22, 50, 20, 3); px(g, '#ffe27a', 30, 47, 3, 4); px(g, '#ffe27a', 31, 52, 3, 5); },
-  capsChr: g => { g.fillStyle = '#8a4dff'; g.beginPath(); g.ellipse(32, 53, 11, 6, 0, 0, 7); g.fill(); drawSymbol(g, 32, 53, 5, 1.5, '#f0b84e'); },
-  genesis: g => { const gr = g.createRadialGradient(32, 52, 1, 32, 52, 12); gr.addColorStop(0, 'rgba(255,220,120,0.9)'); gr.addColorStop(1, 'rgba(255,220,120,0)'); g.fillStyle = gr; g.fillRect(18, 38, 28, 26); [[28, 52], [33, 49], [36, 54], [31, 56]].forEach(([x, y]) => disc(g, '#f0b84e', x, y, 2)); },
-  badgeBlue: g => { px(g, '#2f8cff', 22, 47, 20, 13); px(g, '#e8c84a', 25, 50, 5, 4); px(g, '#ffffff', 22, 56, 20, 1); },
-  badgeRed: g => { px(g, '#ff3b3b', 22, 47, 20, 13); px(g, '#e8c84a', 25, 50, 5, 4); px(g, '#ffffff', 22, 56, 20, 1); },
-  rifle: g => { px(g, '#2b2f38', 8, 50, 46, 6); px(g, '#1b1d22', 6, 52, 10, 9); px(g, '#3a3f48', 48, 48, 10, 4); for (let x = 20; x < 46; x += 6) px(g, '#b44dff', x, 48, 3, 10); }
+  stab: g => { ell(g, 'rgba(63,208,122,0.25)', 64, 104, 18, 18); rr(g, '#d9e3ea', 56, 78, 16, 7, 2);
+    rr(g, lg(g, 54, 0, 74, 0, [[0, '#2a9a5a'], [0.4, '#7cf0a8'], [1, '#1f7a46']]), 54, 85, 20, 36, 4);
+    px(g, '#e8fff0', 57, 88, 3, 28); rr(g, '#ffffff', 55, 99, 18, 7, 1); px(g, '#1b5e37', 58, 101, 12, 2); },
+  cellEM: g => { rr(g, lg(g, 42, 0, 86, 0, [[0, '#2a3b5c'], [0.5, '#3d557e'], [1, '#18233a']]), 42, 92, 44, 30, 4);
+    rr(g, '#8aa0c0', 56, 86, 16, 7, 2); px(g, '#2f8cff', 42, 100, 44, 6); px(g, 'rgba(155,231,255,0.6)', 42, 99, 44, 1);
+    g.fillStyle = '#ffe27a'; g.beginPath(); g.moveTo(66, 92); g.lineTo(58, 108); g.lineTo(64, 108); g.lineTo(60, 120); g.lineTo(70, 104); g.lineTo(64, 104); g.fill(); },
+  capsChr: g => { ell(g, 'rgba(138,77,255,0.3)', 64, 108, 28, 14);
+    ell(g, lg(g, 0, 96, 0, 120, [[0, '#c9a0ff'], [0.5, '#8a4dff'], [1, '#4a2290']]), 64, 108, 22, 12); drawSymbol(g, 64, 108, 9, 2.5, '#f0b84e'); },
+  genesis: g => { g.fillStyle = rg(g, 64, 106, 2, 26, [[0, 'rgba(255,220,120,0.9)'], [1, 'rgba(255,220,120,0)']]); g.fillRect(36, 78, 56, 50);
+    for (const [x, y] of [[56, 106], [66, 100], [72, 110], [62, 114], [50, 112]]) { ell(g, '#b8862e', x + 1, y + 1, 4, 3); ell(g, '#f0c060', x, y, 4, 3); px(g, '#fff3c4', x - 2, y - 2, 2, 1); } },
+  badgeBlue: g => drawBadge(g, '#2f8cff'),
+  badgeRed: g => drawBadge(g, '#ff3b3b'),
+  rifle: g => { rr(g, '#1b1d22', 12, 104, 22, 18, 4); rr(g, lg(g, 0, 98, 0, 112, [[0, '#4a505c'], [1, '#1b1d22']]), 16, 98, 92, 12, 3);
+    rr(g, '#2b2f38', 96, 94, 20, 8, 2); for (let x = 40; x < 92; x += 12) { rr(g, '#8a4dff', x, 95, 6, 20, 1); px(g, '#e0a8ff', x, 95, 6, 2); }
+    drawSymbol(g, 30, 104, 5, 1.5, '#f0b84e'); }
 };
+function drawBadge(g, col) {
+  g.strokeStyle = '#8a8f99'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(52, 92); g.quadraticCurveTo(64, 74, 76, 92); g.stroke(); // cordon
+  rr(g, 'rgba(0,0,0,0.35)', 46, 96, 40, 28, 4);
+  rr(g, lg(g, 44, 0, 84, 0, [[0, col], [1, '#1a1d26']]), 44, 92, 40, 28, 4);
+  rr(g, '#e8c84a', 50, 98, 10, 8, 1); px(g, '#b08f2a', 52, 101, 6, 1);
+  px(g, '#ffffff', 44, 112, 40, 2); px(g, 'rgba(255,255,255,0.35)', 64, 98, 16, 2); px(g, 'rgba(255,255,255,0.35)', 64, 103, 12, 2);
+}
 function buildSprites() {
-  SPR.agent = [0, 1, 2, 3, 4].map(f => makeTex(TS, agentFrame(f), 40 + f));
-  SPR.drone = [0, 1, 2, 3].map(f => makeTex(TS, droneFrame(f), 50 + f));
-  SPR.tech = [0, 1, 2, 3, 4].map(f => makeTex(TS, techFrame(f), 60 + f));
-  SPR.comp = [0, 1, 2, 3].map(f => makeTex(TS, compFrame(f), 70 + f));
-  SPR.tadeusz = makeTex(TS, tadeuszFrame, 80);
+  SPR.agent = [0, 1, 2, 3, 4, 5, 6].map(f => makeTex(TS, agentFrame(f), 40 + f, true));
+  SPR.drone = [0, 1, 2, 3].map(f => makeTex(TS, droneFrame(f), 50 + f, true));
+  SPR.tech = [0, 1, 2, 3, 4].map(f => makeTex(TS, techFrame(f), 60 + f, true));
+  SPR.comp = [0, 1, 2, 3, 4, 5].map(f => makeTex(TS, compFrame(f), 70 + f, true));
+  SPR.tadeusz = makeTex(TS, tadeuszFrame, 80, true);
   SPR.items = {};
-  for (const k in ITEM_DRAW) SPR.items[k] = makeTex(TS, ITEM_DRAW[k], 90);
+  for (const k in ITEM_DRAW) SPR.items[k] = makeTex(TS, ITEM_DRAW[k], 90, true);
   // Impacts : étincelle bleue (EM) et spirale violette (chronons)
   SPR.fx = {
     em: makeTex(TS, g => { disc(g, 'rgba(47,140,255,0.6)', 32, 32, 14); disc(g, '#9be7ff', 32, 32, 7); disc(g, '#ffffff', 32, 32, 3);
@@ -741,7 +968,7 @@ let S = null; // état courant (recréé à chaque partie)
 function newGame() {
   buildGrid();
   S = { mode: S ? S.mode : 'title', time: 0,
-    player: { x: 1.5, y: 1.5, a: 0, hp: 100, weapon: 'em', hasRifle: false, ammo: { em: 30, chr: 0 },
+    player: { x: 1.5, y: 1.5, a: 0, pitch: 0, hp: 100, weapon: 'em', hasRifle: false, ammo: { em: 30, chr: 0 },
       keys: { blue: false, red: false }, freezeCd: 0, fireCd: 0 },
     score: 0, enemies: [], items: [], doors: [], npcs: [], fx: [], seen: {}, hurtT: 0, muzzleT: 0, swapT: 0, freezeFlash: 0, bob: 0, rand: rng(1234),
     stats: { genesis: 0, freed: 0, downed: 0, dissolved: 0 } };
@@ -769,11 +996,12 @@ function loadMap(t, e, p) { tiles = t; entities = e || []; paintings = p || []; 
    7. ENTRÉES (clavier physique : ZQSD sur AZERTY = WASD sur QWERTY)
    ========================================================================== */
 const input = { fwd: false, back: false, left: false, right: false, turnL: false, turnR: false, run: false, fire: false,
-  joy: false, jx: 0, jy: 0 }; // joystick tactile : tenu ?, déviation −1…1 (jy < 0 = vers le haut = avancer)
-const stick = { id: null, ox: 0, oy: 0 }, look = { id: null, x: 0 }; // doigts suivis (identifiant de pointeur)
+  joy: false, jx: 0, jy: 0,    // joystick gauche : tenu ?, déviation −1…1 (jy < 0 = vers le haut = avancer)
+  aim: false, ax: 0, ay: 0 };  // stick droit (visée) : tenu ?, déviation −1…1 (ay < 0 = lever le regard)
+const stick = { id: null, ox: 0, oy: 0 }, aim = { id: null, ox: 0, oy: 0 }; // doigts suivis (identifiant de pointeur)
 function resetInput() {
   for (const k in input) input[k] = false;
-  input.jx = input.jy = 0; stick.id = look.id = null;
+  input.jx = input.jy = input.ax = input.ay = 0; stick.id = aim.id = null;
 }
 const KEYMAP = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right',
   ArrowLeft: 'turnL', ArrowRight: 'turnR', ShiftLeft: 'run', ShiftRight: 'run', KeyX: 'fire' };
@@ -885,8 +1113,6 @@ function updateLights(t) {
 // Lampe de Kael : un halo au centre de l'écran (« LAMPE », son premier mot)
 const LAMPCOL = new Float32Array(W);
 for (let x = 0; x < W; x++) { const c = 2 * x / W - 1; LAMPCOL[x] = 0.45 * Math.exp(-c * c * 4); }
-const FLOORDIST = new Float32Array(H);
-for (let y = HALF; y < H; y++) FLOORDIST[y] = (PROJ * 0.5) / (y - HALF + 0.5);
 
 function fogOf(d) { return 1 / (1 + d * d * 0.045); }
 function shadePix(c, s, f) { // c : couleur 0xAABBGGRR, s : lumière, f : facteur de brouillard
@@ -898,7 +1124,7 @@ function shadePix(c, s, f) { // c : couleur 0xAABBGGRR, s : lumière, f : facteu
 
 function render() {
   if (!S) return;
-  const P = S.player, t = S.time;
+  const P = S.player, t = S.time, hz = HALF + Math.round(P.pitch); // hz : ligne d'horizon (le regard la déplace)
   const dirX = Math.cos(P.a), dirY = Math.sin(P.a), plX = -dirY * PLANE, plY = dirX * PLANE;
   updateLights(t);
   const fogPix = 0xff000000 | (FOG[2] << 16) | (FOG[1] << 8) | FOG[0];
@@ -906,20 +1132,23 @@ function render() {
   // --- Sol et plafond (projection ligne par ligne) ---
   const lx = dirX - plX, ly = dirY - plY, rx = dirX + plX, ry = dirY + plY;
   const waterShift = t * 0.12;
-  for (let y = HALF; y < H; y++) {
-    const d = FLOORDIST[y], f = fogOf(d), lampF = 1 / (1 + d * 0.3);
+  for (let y = 0; y < H; y++) {
+    const floor = y >= hz, d = (PROJ * 0.5) / (floor ? y - hz + 0.5 : hz - y - 0.5);
+    const f = fogOf(d), lampF = 1 / (1 + d * 0.3), row = y * W;
     let fx = P.x + d * lx, fy = P.y + d * ly;
     const stx = d * (rx - lx) / W, sty = d * (ry - ly) / W;
-    const rowF = y * W, rowC = (H - 1 - y) * W;
     for (let x = 0; x < W; x++, fx += stx, fy += sty) {
       const cx = fx | 0, cy = fy | 0;
-      if (fx < 0 || fy < 0 || cx >= MW || cy >= MH) { buf[rowF + x] = fogPix; buf[rowC + x] = fogPix; continue; }
+      if (fx < 0 || fy < 0 || cx >= MW || cy >= MH) { buf[row + x] = fogPix; continue; }
       const i = cy * MW + cx, light = ZLIGHT[ZONE[i]] + LAMPCOL[x] * lampF;
-      const ft = TEXLIST[FLOORT[i]], ct = TEXLIST[CEILT[i]];
-      let u = (fx * TS) & 63, v = (fy * TS) & 63;
-      if (ft === TEX.water) { u = ((fx + waterShift) * TS) & 63; v = ((fy + waterShift * 0.4) * TS) & 63; }
-      buf[rowF + x] = shadePix(ft[(v << 6) | u], light, f);
-      buf[rowC + x] = shadePix(ct[(((fy * TS) & 63) << 6) | ((fx * TS) & 63)], light * 0.9, f);
+      if (floor) {
+        const ft = TEXLIST[FLOORT[i]];
+        let u = (fx * TS) & TMASK, v = (fy * TS) & TMASK;
+        if (ft === TEX.water) { u = ((fx + waterShift) * TS) & TMASK; v = ((fy + waterShift * 0.4) * TS) & TMASK; }
+        buf[row + x] = shadePix(ft[(v << TSHIFT) | u], light, f);
+      } else {
+        buf[row + x] = shadePix(TEXLIST[CEILT[i]][(((fy * TS) & TMASK) << TSHIFT) | ((fx * TS) & TMASK)], light * 0.9, f);
+      }
     }
   }
 
@@ -930,16 +1159,16 @@ function render() {
     const d = RAY_T; ZBUF[x] = d;
     if (!RAY_TEX) continue;
     const tex = TEXLIST[RAY_TEX];
-    const lineH = PROJ / d, top = HALF - lineH / 2;
+    const lineH = PROJ / d, top = hz - lineH / 2;
     const y0 = Math.max(0, Math.ceil(top)), y1 = Math.min(H, Math.ceil(top + lineH));
-    const tx = Math.min(63, (RAY_U * TS) | 0), step = TS / lineH;
+    const tx = Math.min(TMASK, (RAY_U * TS) | 0), step = TS / lineH;
     let tp = (y0 - top) * step;
     let light = ZLIGHT[RAY_ZONE] + LAMPCOL[x] / (1 + d * 0.3);
-    if (RAY_SIDE === 1) light *= 0.8;
+    if (RAY_SIDE === 1) light *= 0.72; // faces nord/sud plus sombres : volumes plus lisibles
     if (tex === TEX.screen) light = 1.1 + 0.25 * Math.sin(t * 3); // les écrans pulsent comme un cœur
     else if (tex.lit && light < 0.95) light = 0.95;                // tableaux éclairés
     const f = fogOf(d);
-    for (let y = y0; y < y1; y++, tp += step) buf[y * W + x] = shadePix(tex[((tp & 63) << 6) | tx], light, f);
+    for (let y = y0; y < y1; y++, tp += step) buf[y * W + x] = shadePix(tex[((tp & TMASK) << TSHIFT) | tx], light, f);
   }
 
   // --- Sprites : ennemis, PNJ, objets — triés du plus loin au plus proche, masqués par le z-buffer ---
@@ -954,7 +1183,7 @@ function render() {
   }
   for (const fx of S.fx) add(fx.tex, fx.x, fx.y, fx.scale, fx.lift, 2);
   list.sort((a, b) => b.d2 - a.d2);
-  for (const s of list) drawSprite(s, P, dirX, dirY, plX, plY, invDet);
+  for (const s of list) drawSprite(s, P, dirX, dirY, plX, plY, invDet, hz);
 
   ctx.putImageData(frameImg, 0, 0);
   drawWeaponView();
@@ -962,13 +1191,13 @@ function render() {
 }
 // Image à afficher selon le type et l'état (marche, tir, douleur, à terre…)
 function spriteOf(e) {
-  const fr = SPR[e.type], walk = (e.anim | 0) & 1;
+  const fr = SPR[e.type], walk = (e.anim | 0) & 1, step4 = ((e.anim * 2) | 0) & 3;
   switch (e.type) {
     case 'agent':
       if (e.state === 'down') return fr[4];
       if (e.state === 'pain') return fr[3];
       if (e.state === 'attack' || e.flashT > 0) return fr[2];
-      return e.state === 'idle' ? fr[0] : fr[walk];
+      return e.state === 'idle' ? fr[0] : fr[[1, 6, 5, 6][step4]];
     case 'drone':
       if (e.state === 'down') return fr[3];
       if (e.state === 'attack' || e.flashT > 0) return fr[2];
@@ -980,14 +1209,14 @@ function spriteOf(e) {
     case 'comp':
       if (e.state === 'freed') return fr[3];
       if (e.state === 'attack') return fr[2];
-      return e.state === 'idle' ? fr[0] : fr[walk];
+      return e.state === 'idle' ? fr[0] : fr[[1, 5, 4, 5][step4]];
   }
 }
-function drawSprite(s, P, dirX, dirY, plX, plY, invDet) {
+function drawSprite(s, P, dirX, dirY, plX, plY, invDet, hz) {
   const rx = s.x - P.x, ry = s.y - P.y;
   const tX = invDet * (dirY * rx - dirX * ry), tY = invDet * (-plY * rx + plX * ry); // tY : profondeur
   if (tY < 0.15) return;
-  const size = PROJ / tY * s.scale, bottom = HALF + PROJ * (0.5 - s.lift) / tY;
+  const size = PROJ / tY * s.scale, bottom = hz + PROJ * (0.5 - s.lift) / tY;
   const top = bottom - size, left = (W / 2) * (1 + tX / tY) - size / 2;
   const x0 = Math.max(0, Math.ceil(left)), x1 = Math.min(W, Math.ceil(left + size));
   const y0 = Math.max(0, Math.ceil(top)), y1 = Math.min(H, Math.ceil(bottom));
@@ -999,10 +1228,10 @@ function drawSprite(s, P, dirX, dirY, plX, plY, invDet) {
   if (s.tint === 2) light = 1.3;                     // impacts : lumineux par eux-mêmes
   for (let x = x0; x < x1; x++) {
     if (tY >= ZBUF[x]) continue;
-    const tx = Math.min(63, ((x - left) * step) | 0);
+    const tx = Math.min(TMASK, ((x - left) * step) | 0);
     let tp = (y0 - top) * step;
     for (let y = y0; y < y1; y++, tp += step) {
-      let c = tex[(Math.min(63, tp | 0) << 6) | tx];
+      let c = tex[(Math.min(TMASK, tp | 0) << TSHIFT) | tx];
       if ((c >>> 24) < 128) continue;
       if (s.tint === 1) { // figé par le Freeze : teinte cyan glacée
         const r = (c & 255) >> 1, g = ((c >>> 8) & 255) >> 1, b = ((c >>> 16) & 255) >> 1;
@@ -1035,6 +1264,10 @@ function movePlayer(dt) {
   const P = S.player;
   if (input.turnL) P.a -= TURN_SPEED * dt;
   if (input.turnR) P.a += TURN_SPEED * dt;
+  // Stick droit : réponse au carré (précis près du centre, rapide à fond), petite zone morte
+  const resp = v => Math.abs(v) < 0.08 ? 0 : Math.sign(v) * v * v;
+  if (input.ax) P.a += AIM_YAW * resp(input.ax) * dt;
+  if (input.ay) P.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, P.pitch - AIM_PITCH * resp(input.ay) * dt));
   // Clavier (tout ou rien) + joystick tactile (proportionnel ; poussé à fond = course)
   let f = (input.fwd ? 1 : 0) - (input.back ? 1 : 0) - input.jy, s = (input.right ? 1 : 0) - (input.left ? 1 : 0) + input.jx;
   if (!f && !s) return;
@@ -1366,6 +1599,10 @@ function hitscan() {
     const dx = e.x - P.x, dy = e.y - P.y;
     const depth = dx * ca + dy * sa, lat = -dx * sa + dy * ca;
     if (depth < 0.1 || depth >= bd || Math.abs(lat) > ENEMY[e.type].r + 0.08) continue;
+    // hauteur : le viseur (centre de l'écran) doit tomber sur la silhouette, horizon décalé par le regard
+    const lift = e.type === 'drone' ? 0.12 : 0, bottom = HALF + P.pitch + PROJ * (0.5 - lift) / depth;
+    const top = bottom - PROJ * (e.type === 'drone' ? 0.8 : 0.92) / depth;
+    if (HALF < top || HALF > bottom) continue;
     best = e; bd = depth;
   }
   return { e: best, dist: bd };
@@ -1589,7 +1826,7 @@ function startGame() {
 function syncUI() {
   const on = !!S && S.mode === 'play';
   document.body.classList.toggle('playing', on);
-  if (!on) { resetInput(); placeStick(null); }
+  if (!on) { resetInput(); placeStick(null); placeAim(null); }
 }
 function fmtTime(t) { const s = Math.floor(t); return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; }
 function endGame(mode, id, sound) { // fin de partie : écran, statistiques, souris libérée
@@ -1652,7 +1889,8 @@ canvas.addEventListener('click', () => { if (S && S.mode === 'play' && document.
 /* ==========================================================================
    15b. CONTRÔLES TACTILES (smartphone, en paysage)
    Pouce gauche : joystick qui apparaît là où le doigt se pose (à fond = courir).
-   Pouce droit : glisser pour tourner. Boutons TIR (maintenir) / FREEZE / OUVRIR / ARME / pause.
+   Pouce droit : stick de visée, là où le doigt se pose (gauche/droite : tourner, haut/bas : lever/baisser le regard).
+   Boutons TIR (maintenir) / FREEZE / OUVRIR / ARME / pause.
    Clavier et souris restent actifs : un écran tactile n'enlève rien.
    ========================================================================== */
 let TOUCH = false;
@@ -1662,16 +1900,25 @@ function setTouch(on) {
   fillScreens(); // les écrans listent alors les contrôles tactiles
 }
 const touchLayer = $('touch');
-// Dessine le joystick : socle à l'endroit du pouce, bouton décalé ; null = position de repos (discrète)
-function placeStick(pos) {
-  const base = $('stickBase'), knob = $('stickKnob'), g = $('game').getBoundingClientRect();
+// Dessine un stick : socle à l'endroit du pouce, bouton décalé ; pos null = position de repos (discrète)
+function drawStick(baseId, knobId, pos, dx, dy, restX, restY) {
+  const base = $(baseId), knob = $(knobId), g = $('game').getBoundingClientRect();
   if (!pos) {
-    for (const el of [base, knob]) { el.style.left = '16%'; el.style.top = '72%'; el.style.opacity = '0.45'; }
+    for (const el of [base, knob]) { el.style.left = restX; el.style.top = restY; el.style.opacity = '0.45'; }
     return;
   }
   base.style.left = (pos.ox - g.left) + 'px'; base.style.top = (pos.oy - g.top) + 'px';
-  knob.style.left = (pos.ox - g.left + input.jx * STICK_R) + 'px'; knob.style.top = (pos.oy - g.top + input.jy * STICK_R) + 'px';
+  knob.style.left = (pos.ox - g.left + dx * STICK_R) + 'px'; knob.style.top = (pos.oy - g.top + dy * STICK_R) + 'px';
   base.style.opacity = knob.style.opacity = '1';
+}
+function placeStick(pos) { drawStick('stickBase', 'stickKnob', pos, input.jx, input.jy, '16%', '72%'); }
+function placeAim(pos) { drawStick('aimBase', 'aimKnob', pos, input.ax, input.ay, '60%', '66%'); }
+// Déviation d'un stick, limitée au rayon : [−1…1, −1…1]
+function stickDelta(st, e) {
+  let dx = e.clientX - st.ox, dy = e.clientY - st.oy;
+  const d = Math.hypot(dx, dy);
+  if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
+  return [dx / STICK_R, dy / STICK_R];
 }
 touchLayer.addEventListener('pointerdown', e => {
   if (e.target.closest('.tbtn') || !S || S.mode !== 'play') return;
@@ -1681,22 +1928,18 @@ touchLayer.addEventListener('pointerdown', e => {
     if (stick.id !== null) return;
     stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY;
     input.joy = true; input.jx = input.jy = 0; placeStick(stick);
-  } else if (look.id === null) { look.id = e.pointerId; look.x = e.clientX; }
+  } else if (aim.id === null) {
+    aim.id = e.pointerId; aim.ox = e.clientX; aim.oy = e.clientY;
+    input.aim = true; input.ax = input.ay = 0; placeAim(aim);
+  }
 });
 addEventListener('pointermove', e => {
-  if (e.pointerId === stick.id) {
-    let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy;
-    const d = Math.hypot(dx, dy);
-    if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
-    input.jx = dx / STICK_R; input.jy = dy / STICK_R; placeStick(stick);
-  } else if (e.pointerId === look.id) {
-    if (S && S.mode === 'play') S.player.a += (e.clientX - look.x) * TOUCH_SENS;
-    look.x = e.clientX;
-  }
+  if (e.pointerId === stick.id) { [input.jx, input.jy] = stickDelta(stick, e); placeStick(stick); }
+  else if (e.pointerId === aim.id) { [input.ax, input.ay] = stickDelta(aim, e); placeAim(aim); }
 });
 function releaseFinger(e) {
   if (e.pointerId === stick.id) { stick.id = null; input.joy = false; input.jx = input.jy = 0; placeStick(null); }
-  if (e.pointerId === look.id) look.id = null;
+  if (e.pointerId === aim.id) { aim.id = null; input.aim = false; input.ax = input.ay = 0; placeAim(null); }
 }
 addEventListener('pointerup', releaseFinger);
 addEventListener('pointercancel', releaseFinger);
@@ -1757,6 +2000,13 @@ const KAEL = window.KAEL = {
   WEAPONS, fire, freeze, selectWeapon,
   get muted() { return muted; },
   get touch() { return TOUCH; },
+  TS, PITCH_MAX,
+  textureSizes() { // taille (en pixels) de chaque texture et de chaque image de sprite
+    const out = Object.values(TEX).map(t => t.length);
+    for (const k of ['agent', 'drone', 'tech', 'comp']) for (const f of SPR[k]) out.push(f.length);
+    out.push(SPR.tadeusz.length); for (const k in SPR.items) out.push(SPR.items[k].length);
+    return out;
+  },
   get hudScale() { return TOUCH ? HUD_TOUCH : 1; },
   openArt, closeArt, paintingSrc: id => PAINT_SRC[id],
   lightLevels(t) { updateLights(t); return Array.from(ZLIGHT.subarray(0, 9)); },
@@ -1765,7 +2015,7 @@ const KAEL = window.KAEL = {
 
 fillScreens();
 detectTouch();
-placeStick(null);
+placeStick(null); placeAim(null);
 buildTextures();
 const paintingsLoaded = buildPaintings(); // textures créées tout de suite (cadres), images ajoutées une fois décodées
 buildSprites();
