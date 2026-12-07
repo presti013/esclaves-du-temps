@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>NAOS-9 · banc du relais</title>
+<style>
+body{background:#020608;color:#d9d2c0;font:15px/1.5 system-ui,sans-serif;margin:0;padding:18px;max-width:760px}
+h1{color:#E8B84B;font-size:18px;font-weight:600}button{background:#E8B84B;color:#020608;border:0;border-radius:6px;padding:10px 16px;font-size:15px;margin:4px 6px 4px 0}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:13px}td{border-bottom:1px solid #222;padding:6px 4px;vertical-align:top}
+.ok{color:#8fd18f}.ko{color:#e08a7a}.nul{color:#999}#score{font-size:17px;color:#E8B84B;margin-top:12px}
+textarea{width:100%;height:120px;background:#0b1014;color:#d9d2c0;border:1px solid #333;margin-top:10px}
+</style></head><body>
+<h1>Banc du relais NAOS-9</h1>
+<p>20 messages que le moteur seul ne reconnaît pas. Chaque message part vers le relais IA, une seconde d’intervalle, et le sujet choisi est comparé au sujet attendu. Comptez une minute.</p>
+<button id="go">Lancer le banc</button><button id="copier" hidden>Copier le résultat</button>
+<div id="score"></div><table id="t"></table><textarea id="brut" hidden readonly></textarea>
+<script>
+var RELAIS="https://naos9-relais.presti013.workers.dev/";
+var Q=[["si t'avais une bouche tu goûterais quoi en premier ? moi je dirais une bonne frite belge", "gout-manger"], ["Entre l'aube, midi et minuit, quel moment préfères-tu ?", "gout-heure"], ["t'as un chiffre fétiche ? moi c'est le 7", "gout-nombre"], ["qu'est-ce qui t'insupporte vraiment ? le truc qui te hérisse le poil (si t'en avais)", "gout-deteste"], ["3h12 et je fixe le plafond. impossible de dormir, encore", "etat-insomnie"], ["ma chienne Lola a 14 ans et elle arrive plus à monter l'escalier, ça me fend le cœur", "etat-animal"], ["coincé dans le RER B depuis 40 min, train à l'arrêt entre deux gares", "etat-trajet"], ["je me pose 10 min avec un thé avant de reprendre, ça fait du bien", "etat-cafe"], ["tu peux me raconter un récit ? n'importe lequel, j'ai juste envie qu'on me raconte un truc", "demande-histoire"], ["fais-moi marrer stp, j'en ai besoin là", "demande-rire"], ["tu peux me remplir ma déclaration d'impôts ? je comprends rien aux cases", "demande-aide-hors"], ["dis-moi un truc que t'as jamais dit à personne", "demande-secret"], ["t'as une tête comment ? j'arrive pas à t'imaginer", "demande-visage"], ["Les lois de la physique marchent dans les deux sens, alors pourquoi hier et demain sont pas interchangeables ? d'où vient cette asymétrie ?", "savoir-fleche"], ["qu'est-ce que tu penses du savant aux cheveux en bataille, celui qui tire la langue sur la photo ?", "savoir-einstein"], ["Ça t'arrive d'avoir le mal du pays pour une époque que t'as même pas connue ?", "savoir-nostalgie"], ["mon caddie coûte 30% de plus qu'il y a deux ans, pourquoi les prix grimpent comme ça ?", "savoir-inflation"], ["ça t'arrive de planter ou de te tromper ? t'as des failles ?", "ia-bug"], ["t'as déjà craqué pour quelqu'un ?", "amour"], ["la recluse d'Amherst avec ses tirets partout, t'aimes ce qu'elle écrit ?", "dickinson"]];
+var t=document.getElementById("t"),score=document.getElementById("score"),brut=document.getElementById("brut");
+function attendre(ms){return new Promise(function(r){setTimeout(r,ms)})}
+document.getElementById("go").onclick=async function(){
+  this.disabled=true;t.innerHTML="";var bons=0,muets=0,lignes=[];
+  for(var i=0;i<Q.length;i++){
+    var q=Q[i],tr=t.insertRow(),rep={};
+    tr.insertCell().textContent=(i+1)+". "+q[0];
+    var c=tr.insertCell();c.textContent="…";
+    try{var r=await fetch(RELAIS,{method:"POST",headers:{"Content-Type":"text/plain"},body:"#diag "+q[0]});rep=await r.json();}catch(e){rep={erreur:String(e)}}
+    var ok=rep.theme===q[1];if(ok)bons++;if(!rep.theme)muets++;
+    c.className=ok?"ok":(rep.theme?"ko":"nul");
+    c.textContent=(rep.theme||"aucun")+(ok?"":" (attendu "+q[1]+")")+(rep.modele?" · "+rep.modele.replace("@cf/meta/",""):"")+(rep.erreur?" · "+rep.erreur:"");
+    lignes.push((ok?"OK ":"KO ")+q[1]+" → "+(rep.theme||"aucun")+" | "+(rep.brut||"").slice(0,40)+" | "+(rep.modele||"")+(rep.erreur?" | "+rep.erreur:""));
+    score.textContent=bons+" / "+(i+1)+" bons sujets · "+muets+" sans réponse";
+    await attendre(1000);
+  }
+  brut.value="Banc du relais : "+bons+"/"+Q.length+" bons, "+muets+" sans réponse\n"+lignes.join("\n");
+  brut.hidden=false;document.getElementById("copier").hidden=false;this.disabled=false;
+};
+document.getElementById("copier").onclick=function(){brut.select();try{navigator.clipboard.writeText(brut.value)}catch(e){document.execCommand("copy")}this.textContent="Copié";};
+</script></body></html>

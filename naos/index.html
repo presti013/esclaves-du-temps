@@ -131,6 +131,8 @@ body {
 .menu button:hover { border-color: var(--or-sourd); }
 .menu p { margin: 0; line-height: 1.45; }
 .menu .discret { color: var(--pierre-sombre); }
+.menu .moteur-voix { display: flex; flex-wrap: wrap; gap: 6px; }
+.menu .moteur-voix button.choisi { border-color: var(--or, #E8B84B); color: var(--or, #E8B84B); }
 .apercu-scene { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--filet); padding-top: 10px; }
 .apercu-scene select { font: inherit; color: var(--or-pale); background: var(--nuit); border: 1px solid var(--filet); padding: 10px; min-height: 44px; }
 .apercu-humeurs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -327,6 +329,11 @@ body {
     <button type="button" id="ouvrir-carnet">Carnet</button>
     <button type="button" id="tester-voix" hidden>Tester la voix</button>
     <p class="discret" id="etat-voix" hidden></p>
+    <div id="moteur-voix" class="moteur-voix" hidden>
+      <button type="button" id="voix-telephone">Voix du téléphone</button>
+      <button type="button" id="voix-piper">Voix de NAOS-9 · environ 90 Mo</button>
+      <button type="button" id="oublier-piper" hidden>Supprimer la voix téléchargée</button>
+    </div>
     <button type="button" id="purger">Purger la mémoire</button>
     <p class="discret" id="vie-privee">Ce que NAOS-9 retient de toi, ton prénom compris, reste sur cet appareil. Une question qu'elle ne reconnaît pas peut être lue par une IA, sans ton prénom, qui choisit seulement le sujet de sa réponse.</p>
   </div>
@@ -494,20 +501,48 @@ body {
      un glitch devient un bruit bref, fabriqué par le navigateur (choix du 1.12.2026). ---- */
   var Voix = (function () {
     var CLE_VOIX = "naos9.voix.v1";
-    var dispo = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
+    var CLE_MOTEUR = "naos9.voix.moteur";
+    var dispoTel = "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance === "function";
+    // La voix locale Piper (Siwis) : un worker, le stockage du navigateur et Web Audio. Choisie dans le menu.
+    var piperPossible = typeof Worker === "function" && "caches" in window && !!(window.AudioContext || window.webkitAudioContext);
+    var dispo = dispoTel || piperPossible;
     var choix = null, voix = null, prete = false, audio = null, enCours = [], dernierEtat = "jamais essayée";
-    try { choix = localStorage.getItem(CLE_VOIX); } catch (e) {}
+    var moteur = "telephone", piperPret = false, ouvrier = null, demandes = {}, numero = 0, file = Promise.resolve(), generation = 0, source = null;
+    try { choix = localStorage.getItem(CLE_VOIX); moteur = localStorage.getItem(CLE_MOTEUR) || "telephone"; } catch (e) {}
+    function piper(type, corps, progres) {
+      if (!ouvrier) {
+        ouvrier = new Worker("naos-piper.js");
+        ouvrier.onmessage = function (ev) {
+          var m = ev.data || {};
+          if (m.type === "progres") { if (demandes.progres) demandes.progres(m); return; }
+          var d = demandes[m.id]; if (!d) return;
+          delete demandes[m.id];
+          if (m.erreur) d.ko(new Error(m.erreur)); else d.ok(m);
+        };
+        ouvrier.onerror = function (e) { Object.keys(demandes).forEach(function (k) { if (k !== "progres") demandes[k].ko(new Error(e.message || "worker")); }); demandes = {}; };
+      }
+      var id = ++numero;
+      if (progres) demandes.progres = progres;
+      return new Promise(function (ok, ko) {
+        demandes[id] = { ok: ok, ko: ko };
+        ouvrier.postMessage(Object.assign({ type: type, id: id }, corps || {}));
+      });
+    }
+    if (piperPossible && moteur === "piper") {
+      piper("etat").then(function (m) { piperPret = !!m.pret; if (!piperPret) moteur = "telephone"; }, function () { moteur = "telephone"; });
+    }
     function trouverVoix() {
       var toutes = speechSynthesis.getVoices().filter(function (v) { return /^fr/i.test(v.lang); });
       var femme = /am[ée]lie|aur[ée]lie|audrey|marie|julie|l[ée]a|c[ée]line|denise|hortense|virginie|elsa|claire|[ée]lo[iï]se|vivienne|female|femme/i;
       voix = toutes.filter(function (v) { return femme.test(v.name); }).sort(function (a, b) { return (b.localService ? 1 : 0) - (a.localService ? 1 : 0); })[0]
           || toutes.filter(function (v) { return /fr[-_]FR/i.test(v.lang); })[0] || toutes[0] || null;
     }
-    if (dispo) {
+    if (dispoTel) {
       try { trouverVoix(); } catch (e) {}
       if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", trouverVoix);
     }
     function active() { return dispo && choix === "voix"; }
+    function parPiper() { return moteur === "piper" && piperPret; }
     // Garder une référence aux phrases en cours : certains navigateurs les perdent en route.
     function suivre(u) {
       enCours.push(u);
@@ -536,7 +571,7 @@ body {
         if (!audio && AC) audio = new AC();
         if (audio && audio.state === "suspended") audio.resume();
       } catch (e) {}
-      if (!dispo || prete) return;
+      if (!dispoTel || prete) return;
       try { speechSynthesis.resume(); var u = new SpeechSynthesisUtterance(""); suivre(u); speechSynthesis.speak(u); } catch (e) {}
     }
     function aDire(texte) {
@@ -548,10 +583,43 @@ body {
     // Le ton selon l'humeur (lot 6) : plus lente et plus grave dans la douceur, plus vive dans le trouble.
     var TONS = { joie: [1.03, 1.0], douceur: [0.86, 0.86], trouble: [1.1, 0.96], discretion: [0.88, 0.84],
                  reflexion: [0.93, 0.9], ecoute: [0.92, 0.92], repos: [0.96, 0.92] };
+    // Avec Piper : la phrase suivante se prépare pendant que la précédente est dite ; taire() coupe tout.
+    function direPiper(t, ton, humeur) {
+      var gen = generation, pret = piper("dire", { texte: t, vitesse: ton[0] });
+      file = file.then(function () { return pret; }).then(function (m) {
+        if (gen !== generation || !audio) return;
+        return new Promise(function (fini) {
+          var tampon = audio.createBuffer(1, m.pcm.length, m.sr);
+          tampon.getChannelData(0).set(m.pcm);
+          var g = audio.createGain();
+          g.gain.value = humeur === "discretion" ? 0.8 : 1;
+          source = audio.createBufferSource();
+          source.buffer = tampon; source.connect(g); g.connect(audio.destination);
+          source.onended = function () { source = null; fini(); };
+          prete = true; dernierEtat = "elle parle (Piper)";
+          source.start();
+        });
+      }).catch(function (e) {
+        dernierEtat = "Piper : " + e.message;
+        if (gen === generation && dispoTel) direTelephone(t, ton, humeur);
+      });
+    }
+    function direTelephone(t, ton, humeur) {
+      try {
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        var u = phrase(t);
+        u.rate = ton[0]; u.pitch = ton[1];
+        if (humeur === "discretion") u.volume = 0.8;
+        speechSynthesis.speak(u);
+      } catch (e) {}
+    }
     function dire(texte, humeur) {
       if (!active()) return;
       var t = aDire(texte);
       if (!t) return;
+      var ton0 = TONS[humeur] || TONS.repos;
+      if (parPiper()) return direPiper(t, ton0, humeur);
+      if (!dispoTel) return;
       try {
         if (speechSynthesis.paused) speechSynthesis.resume();
         var u = phrase(t), ton = TONS[humeur] || TONS.repos;
@@ -575,7 +643,11 @@ body {
         });
       } catch (e) {}
     }
-    function taire() { if (dispo) try { speechSynthesis.cancel(); } catch (e) {} }
+    function taire() {
+      generation++;
+      if (source) try { source.stop(); } catch (e) {}
+      if (dispoTel) try { speechSynthesis.cancel(); } catch (e) {}
+    }
     // Un glitch : un grésillement bref ; la saturation : un crépitement plus long et plus rude.
     function bruit(genre) {
       if (!active() || !audio) return;
@@ -599,16 +671,36 @@ body {
     function tester(t) {
       if (!dispo) return "#> voix : ce navigateur n’a pas de synthèse vocale.";
       debloquer();
+      if (parPiper()) { taire(); direPiper(aDire(t), TONS.repos, "repos"); return etat(); }
+      if (!dispoTel) return etat();
       try { speechSynthesis.cancel(); speechSynthesis.speak(phrase(t)); } catch (e) { dernierEtat = "erreur : " + e.message; }
       return etat();
     }
     function etat() {
       var fr = [];
       try { fr = speechSynthesis.getVoices().filter(function (v) { return /^fr/i.test(v.lang); }); } catch (e) {}
+      if (parPiper()) return "#> voix : Piper, Siwis (locale) · " + dernierEtat + (audio ? " · son : " + audio.state : "");
       return "#> voix : " + (voix ? voix.name + " (" + voix.lang + ")" : "voix par défaut du téléphone") + " · " + fr.length +
              " voix françaises · " + dernierEtat + (audio ? " · son : " + audio.state : "");
     }
-    return { dispo: dispo, choix: function () { return choix; }, active: active, memoriser: memoriser,
+    /* Le choix du moteur, depuis le menu. installer() télécharge Piper une seule fois. */
+    function choisirMoteur(m) {
+      moteur = m;
+      try { localStorage.setItem(CLE_MOTEUR, m); } catch (e) {}
+    }
+    function installer(progres) {
+      if (!piperPossible) return Promise.reject(new Error("navigateur sans worker ou sans stockage"));
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+      return piper("telecharger", {}, progres).then(function () { piperPret = true; choisirMoteur("piper"); });
+    }
+    function oublierPiper() {
+      taire(); piperPret = false; choisirMoteur("telephone");
+      return piperPossible ? piper("oublier") : Promise.resolve();
+    }
+    return { dispo: dispo, dispoTel: dispoTel, piperPossible: piperPossible, choix: function () { return choix; },
+             moteur: function () { return parPiper() ? "piper" : "telephone"; }, piperPret: function () { return piperPret; },
+             choisirMoteur: choisirMoteur, installer: installer, oublierPiper: oublierPiper,
+             active: active, memoriser: memoriser,
              debloquer: debloquer, dire: dire, taire: taire, bruit: bruit, bip: bip, tester: tester, etat: etat };
   })();
   ["click", "touchend", "keydown"].forEach(function (t) { document.addEventListener(t, function () { Voix.debloquer(); }, true); });
@@ -2701,6 +2793,42 @@ body {
       etatVoix.textContent = Voix.tester(UI.voixTest || "Ceci est ma voix.");
       setTimeout(function () { etatVoix.textContent = Voix.etat(); }, 1500);
     });
+  }
+  // Le moteur de la voix : celle du téléphone, ou Piper (Siwis), téléchargée une fois à la demande du lecteur.
+  var blocMoteur = document.getElementById("moteur-voix"), btTel = document.getElementById("voix-telephone"),
+      btPiper = document.getElementById("voix-piper"), btOublier = document.getElementById("oublier-piper"), confirmer = false;
+  function majMoteur() {
+    var p = Voix.moteur() === "piper";
+    btTel.classList.toggle("choisi", !p); btPiper.classList.toggle("choisi", p);
+    btOublier.hidden = !Voix.piperPret();
+    btTel.textContent = UI.moteurTelephone || "Voix du téléphone";
+    btPiper.textContent = confirmer ? (UI.moteurConfirmer || "Télécharger maintenant") : (UI.moteurPiper || "Voix de NAOS-9 · environ 90 Mo");
+    btOublier.textContent = UI.piperOublier || "Supprimer la voix téléchargée";
+  }
+  function annoncer(t) { etatVoix.hidden = false; etatVoix.textContent = t; }
+  if (Voix.piperPossible) {
+    blocMoteur.hidden = false;
+    btTel.addEventListener("click", function () { Voix.debloquer(); Voix.taire(); Voix.choisirMoteur("telephone"); confirmer = false; majMoteur(); if (Voix.dispoTel) { Voix.memoriser("voix"); majBoutonVoix(); Voix.dire(UI.voixRetour || "Je suis là."); } });
+    btPiper.addEventListener("click", function () {
+      Voix.debloquer();
+      if (Voix.piperPret()) { Voix.choisirMoteur("piper"); Voix.memoriser("voix"); majBoutonVoix(); majMoteur(); Voix.dire(UI.piperPrete || "Voilà ma voix."); return; }
+      if (!confirmer) { confirmer = true; annoncer((UI.piperAvertir || "#> environ 90 Mo à télécharger une seule fois.").replace(/\\n/g, "\n")); majMoteur(); return; }
+      confirmer = false; btPiper.disabled = true; majMoteur();
+      annoncer("#> voix locale · téléchargement · 0 Mo");
+      Voix.installer(function (m) { annoncer("#> voix locale · téléchargement · " + Math.round(m.charge / 1e6) + " Mo"); }).then(function () {
+        btPiper.disabled = false; Voix.memoriser("voix"); majBoutonVoix(); majMoteur();
+        annoncer("#> voix locale prête · Piper, Siwis");
+        Voix.dire(UI.piperPrete || "Voilà ma voix.");
+      }, function (e) {
+        btPiper.disabled = false; Voix.choisirMoteur("telephone"); majMoteur();
+        annoncer((UI.piperEchec || "#> voix locale indisponible · retour à la voix du téléphone.") + " (" + e.message + ")");
+      });
+    });
+    btOublier.addEventListener("click", function () {
+      Voix.oublierPiper().then(function () { majMoteur(); annoncer(UI.piperOubliee || "#> voix locale supprimée · mémoire libérée."); }, function (e) { annoncer("#> " + e.message); });
+    });
+    majMoteur();
+    setTimeout(majMoteur, 1500);   // l'état réel de Piper arrive du worker un peu après l'ouverture
   }
   majBoutonVoix();
 
