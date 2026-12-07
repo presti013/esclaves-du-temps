@@ -33,7 +33,7 @@
   var QUESTION_ECART = 4;      // ni deux questions à moins de quatre échanges
   var P_RAPPEL = 0.6;          // quand le lecteur revient à un sujet déjà abordé
   var P_RETOUR_SUJET = 0.5;    // au retour, elle peut nommer le dernier sujet
-  var SUITE = /^(pourquoi( ca| donc| pas)?|comment ca|c est a dire|continue|encore|vas y|raconte|raconte moi|explique|explique moi|dis m en plus|dis moi en plus|dis en plus|developpe|precise|et (alors|apres|ensuite|puis|donc|lui|elle|eux|toi)|ah bon|ah oui|vraiment|c est tout|la suite|ensuite|mais encore|et)$/;
+  var SUITE = /^(pourquoi( ca| donc| pas)?|comment ca|c est a dire|continue|encore|vas y|raconte|raconte moi|explique|explique moi|dis m en plus|dis moi en plus|dis en plus|developpe|precise|et (alors|apres|ensuite|puis|donc|lui|elle|eux|toi)|ah bon|ah oui|vraiment|c est tout|la suite|ensuite|mais encore|et|et toi|et pour toi|et chez toi|pareil|moi aussi|moi non plus|c est vrai|tu es sure|t es sure|sure|une autre|encore une|un autre|encore un|autre chose|plus|dis m en encore|et sinon|ah|oh|ah d accord|d accord et)$/;
   var REP_OUI = /^(oui|si|ouais|ouaip|exact|exactement|bien sur|evidemment|carrement|un peu|je crois|je pense|souvent|toujours)( |$)/;
   var REP_NON = /^(non|nan|pas du tout|pas vraiment|jamais|aucunement|rarement)( |$)/;
 
@@ -41,6 +41,12 @@
      Moins ELIZA, sans IA générative : rythme, oreille hors ligne, actes de
      discours, mémoire de ce que dit le lecteur, réponses différées, fils
      personnels, humeur durable, geste. Tout reste sur l'appareil. */
+  /* Lot 6 : la forme de la question décide du morceau d'une fiche (savoir « c » ou avis « a »),
+     et de la réponse quand rien n'est reconnu. */
+  var FORME_AVIS = /^(que|qu) (penses tu|pense tu|en penses tu|dis tu)|(^| )(tu aimes|aimes tu|tu adores|tu preferes|preferes tu|ton avis|tu trouves|trouves tu|tu kiffes|ca te plait|ca te dit)( |$)|(^| )(ton|ta|tes) ([a-z]+ ){0,2}(prefere|preferee|preferes|preferees|favori|favorite)( |$)|(^| )(quel|quelle|quels|quelles) (est|sont) (ton|ta|tes) /;
+  var FORME_DEF = /^(c est quoi|c etait quoi|c est qui|c etait qui|qu est ce que|qu est ce qu|qu est ce|qui est|qui etait|qui sont|qui etaient|qui a|explique moi|explique|definis|definition|que signifie|que veut dire|ca veut dire quoi|tu connais|connais tu|tu sais ce qu|sais tu ce qu|parle moi d|parle moi de|dis moi ce qu)( |$)| (c est quoi|c est qui|ca veut dire quoi)$/;
+  var REVELER_OUI = /^(oui|ouais|si|vas y|allez|dis le|dis le moi|dis le moi quand meme|dis moi|quand meme|revele|revele le|je veux savoir|je veux|montre|raconte|tant pis)( |$)|quand meme/;
+  var REVELER_NON = /^(non|nan|j attends|je prefere attendre|attends|plus tard|pas encore|non merci|surtout pas|je veux pas|je ne veux pas)( |$)/;
   var P_COURT = 0.35;          // message court du lecteur : ouvertures et finales plus rares
   var P_MOT_SEUL = 0.25;       // un « oui » ou un « non » : parfois un seul mot (4.6)
   var P_MOT_SEUL_ACTE = 0.25;  // le lecteur parle de lui : parfois un seul mot
@@ -306,7 +312,7 @@
     Object.keys(data.themes).forEach(function (id) {
       var t = data.themes[id];
       if (t.role) self.roles[t.role] = id;
-      self.indexer(id, t.cles || [], t.priorite || 0, false);
+      self.indexer(id, t.cles || [], t.priorite || 0, false, t.fiche ? 4 : 0);
     });
     if (plus && plus.lexique) {
       Object.keys(plus.lexique).forEach(function (id) {
@@ -317,12 +323,13 @@
   }
 
   /* Range des clés dans l'index exact, et les clés d'un mot dans l'index des fautes de frappe. */
-  Engine.prototype.indexer = function (id, cles, priorite, lexique) {
+  Engine.prototype.indexer = function (id, cles, priorite, lexique, bonus) {
     var self = this;
     cles.forEach(function (cle) {
       var n = norm(cle);
       // Le lexique cède devant une clé d'origine de même longueur.
-      self.index.push({ theme: id, re: cleVersRegex(cle), poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) });
+      // Lot 6 : la clé d'une fiche est plus précise qu'un mot général (« Proust » passe devant « le temps »).
+      self.index.push({ theme: id, re: cleVersRegex(cle), poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) + (bonus || 0) });
       var seul = cle.replace(/\*\s*$/, "");
       if (id === "insulte" || cle.charAt(0) === "^" || seul.indexOf("*") !== -1) return;   // les insultes : jamais à peu près
       var base = norm(seul), prefixe = /\*\s*$/.test(cle);
@@ -575,6 +582,7 @@
     if (!x.dettes) x.dettes = [];
     if (!x.fils) x.fils = {};
     if (!x.humeur) x.humeur = { confiance: 0.35, trouble: 0, laconique: 0 };
+    if (!x.reveles) x.reveles = {};        // lot 6 : fiches du roman révélées malgré l'avertissement
     if (!x.visite || x.visite.n !== e.visites) x.visite = { n: e.visites, tours: 0, relances: 0, fils: 0, faits: 0, geste: false, dettes: 0 };
     return x;
   };
@@ -590,12 +598,27 @@
       viaRelais: !!meta.viaRelais || !!this.viaRelais,
       geste: meta.geste || null,
       coupee: !!meta.coupee || !!this.coupee,
-      court: !t || t.split(" ").length <= 3
+      court: !t || t.split(" ").length <= 3,
+      forme: this.formeDe(texte)
     };
     this.viaRelais = false; this.coupee = false;
     var vide = theme === this.roles.repli || theme === "ouinon";
     // Elle a posé une question : la réplique suivante en tient compte, sauf si le lecteur change de sujet.
     var q = fil.question, qTexte = fil.questionTexte; fil.question = null; fil.questionTexte = null;
+    // Lot 6 : elle a averti d'une révélation ; le lecteur dit s'il veut la lire quand même.
+    if (q && typeof q === "object" && q.revelation) {
+      if (REVELER_OUI.test(t) && (vide || theme === q.revelation)) {
+        x.reveles[q.revelation] = true;
+        var rv = this.repondreTheme(q.revelation, false, ctx);
+        var ov = this.roles.revelation_donne ? this.piocher(this.roles.revelation_donne, "o") : null;
+        if (ov) rv.parts.unshift(ov);
+        return rv;
+      }
+      if (REVELER_NON.test(t) && vide && this.roles.revelation_attendre) {
+        e.tours++; x.visite.tours++; e.vuLe = this.maintenant();
+        return { theme: this.roles.revelation_attendre, parts: [this.piocher(this.roles.revelation_attendre, "c")].filter(Boolean), humeur: "douceur" };
+      }
+    }
     if (q && typeof q === "object" && q.fil) {
       var rf = this.recevoirFil(q, texte, theme);
       if (rf) return rf;
@@ -619,6 +642,16 @@
         if (io) {
           e.tours++; x.visite.tours++; e.vuLe = this.maintenant();
           return { theme: this.roles.interrompue, parts: [io] };
+        }
+      }
+      // Lot 6 : un avis ou une définition sur un sujet qu'elle ne connaît pas — elle le dit, en le nommant.
+      var inconnu = ctx.forme === "avis" ? "gout_inconnu" : ctx.forme === "definition" ? "savoir_inconnu" : null;
+      var objet = inconnu && this.roles[inconnu] ? objetDe(texte) : null;
+      if (objet) {
+        var pi = remplir(this.piocher(this.roles[inconnu], "c"), { sujet: objet });
+        if (pi) {
+          e.tours++; x.visite.tours++; e.vuLe = this.maintenant();
+          return { theme: this.roles[inconnu], parts: [pi], humeur: "reflexion" };
         }
       }
       if (acte) {
@@ -752,9 +785,24 @@
       }
     }
 
+    // Lot 6 : une fiche du roman au-delà du palier du lecteur — elle avertit, le lecteur choisit.
+    if (fiche.fiche && typeof fiche.palier === "number" && this.niveauLecteur() < fiche.palier && !x.reveles[theme] && this.roles.revelation_avertir) {
+      var av = [remplir(this.piocherNom(this.roles.revelation_avertir, "c", 0.5), { sujet: sujet || "ce point du roman" })];
+      if (fiche.w && fiche.w.length) av.unshift(this.piocher(theme, "w"));
+      fil.question = { revelation: theme }; fil.qTour = e.tours;
+      e.vuLe = this.maintenant();
+      return { theme: this.roles.revelation_avertir, parts: av.filter(Boolean), revelation: theme, humeur: "discretion" };
+    }
     var parts = [];
     // Le cœur d'abord : s'il vient d'une couche, l'ouverture et la finale suivent la même couche.
-    var coeur = this.piocherNom(theme, "c", NOM_THEME[theme]);
+    // Lot 6 : une fiche répond par son avis (« a ») quand on le lui demande, ou en suite après son savoir.
+    var morceauCoeur = "c";
+    if (fiche.fiche && fiche.a && fiche.a.length) {
+      var dernier = fil.morceau && fil.theme === theme ? fil.morceau : null;
+      if (ctx.forme === "avis" || (suite && dernier === "c")) morceauCoeur = "a";
+    }
+    fil.morceau = morceauCoeur;
+    var coeur = morceauCoeur === "a" ? this.piocher(theme, "a") : this.piocherNom(theme, "c", NOM_THEME[theme]);
     var couche = coeur ? coucheDe(coeur.id) : null;
     // Le lecteur revient à un sujet abordé plus tôt (pas le dernier) : elle le remarque.
     var rappel = !suite && !insiste && !sensible && sujet && fil.theme !== theme && fil.vus.indexOf(theme) !== -1 &&
@@ -786,7 +834,7 @@
     else if (coupee) parts.push(this.piocher(this.roles.interrompue, "o"));
     else if (dette && sujet && this.roles.dette) parts.push(remplir(this.piocher(this.roles.dette, "o"), { sujet: sujet }));
     else if (relais) parts.push(this.piocher(this.roles.relais, "o"));
-    else if (suite && !sensible && this.roles.suite) parts.push(this.piocher(this.roles.suite, "c"));
+    else if (suite && !sensible && this.roles.suite && morceauCoeur !== "a") parts.push(this.piocher(this.roles.suite, "c"));   // « et toi ? » : son avis, sans annonce
     else if (geste) parts.push(this.piocher(this.roles[geste], "o"));
     else if (rappel) parts.push(remplir(this.piocher(this.roles.rappel, "c"), { sujet: sujet }));
     else if (adresse) parts.push(this.piocher(this.roles.adresse, "o"));
@@ -853,6 +901,26 @@
       if (rr) Array.prototype.push.apply(parts, marquer([rr]));
     }
   };
+
+  /* ---- Lot 6 : la forme de la question (avis, définition, ou rien de particulier) ---- */
+  Engine.prototype.formeDe = function (texte) {
+    var t = norm(texte);
+    if (!t) return null;
+    if (FORME_AVIS.test(t)) return "avis";
+    if (FORME_DEF.test(t)) return "definition";
+    return null;
+  };
+  // Le sujet d'une question qu'elle ne reconnaît pas, tel que le lecteur l'a écrit (« le Bitcoin », « Spinoza »).
+  var TETES = /^\s*(dis[- ]moi\s+)?(c['’]\s*est\s+(quoi|qui)|c['’]\s*[ée]tait\s+(quoi|qui)|qu['’]\s*est[- ]ce\s+qu['’]?\s*(e\s+)?|qui\s+(est|[ée]tait|sont|[ée]taient)|explique[- ]moi|explique|d[ée]finis|que\s+signifie|que\s+veut\s+dire|tu\s+connais|connais[- ]tu|parle[- ]moi\s+(de|d['’]|du|des)|que\s+penses[- ]tu\s+(de|d['’]|du|des)|qu['’]\s*en\s+penses[- ]tu|tu\s+aimes|aimes[- ]tu|tu\s+pr[ée]f[èe]res|pr[ée]f[èe]res[- ]tu|ton\s+avis\s+sur)\s*/i;
+  function objetDe(texte) {
+    var brut = String(texte || "").replace(/[?!.…]+\s*$/, "").trim();
+    var m = TETES.exec(brut);
+    if (!m) return null;
+    var reste = brut.slice(m[0].length).replace(/\s+(c['’]\s*est\s+quoi|c['’]\s*est\s+qui|[çc]a\s+veut\s+dire\s+quoi)$/i, "").replace(/^(l['’]|les?\s|la\s|un\s|une\s|des\s|du\s|de\s|d['’]|ce\s|cette\s|ces\s)/i, function (a) { return a; }).trim();
+    if (!reste || reste.split(/\s+/).length > 5 || !RE_LETTRE.test(reste)) return null;
+    if (/^(toi|moi|tu|ta|ton|tes|nous|vous|[çc]a|cela)$/i.test(reste)) return null;
+    return reste;
+  }
 
   /* ---- Actes de discours (lot 5) : comprendre la forme quand le fond échappe ---- */
   Engine.prototype.acteDe = function (texte) {
