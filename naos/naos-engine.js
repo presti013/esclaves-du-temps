@@ -393,6 +393,7 @@
 
   /* Un aiguillage douteux : un long message reconnu par une clé courte, un synonyme ou une faute de frappe.
      L'app demande alors un deuxième avis au relais. Jamais pour un thème de sécurité, scellé ou de mécanique. */
+  var HUBS = { temps: 1, bot: 1, humains: 1, donnees: 1 };
   Engine.prototype.douteux = function (texte) {
     var t = norm(texte);
     if (!t) return false;
@@ -401,6 +402,9 @@
     var th = this.data.themes[theme] || {};
     if (th.sensible || th.scelle || th.role || th.fil) return false;
     if (!e) return true;                                   // trouvé par une faute de frappe
+    // Les thèmes « carrefour » : leurs clés courtes (le temps, une machine, les humains, les données) attirent
+    // des questions qui parlent d'autre chose. Sur les bancs : 18 mauvais aiguillages pour 2 justes.
+    if (HUBS[theme] && e.mots <= 2 && nmots >= 4) return true;
     if (e.poids >= 100 || e.lex) return false;             // priorité (détresse…) ou synonyme : le banc montre qu'ils tombent juste
     return (e.mots === 1 && nmots >= 9) || (e.mots > 1 && e.mots / nmots < 0.2);
   };
