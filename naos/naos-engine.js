@@ -329,7 +329,9 @@
       var n = norm(cle);
       // Le lexique cède devant une clé d'origine de même longueur.
       // Lot 6 : la clé d'une fiche est plus précise qu'un mot général (« Proust » passe devant « le temps »).
-      self.index.push({ theme: id, re: cleVersRegex(cle), poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) + (bonus || 0) });
+      // Un « oui » ou un « si » en tête ne vaut réponse que dans un message court (« si tu pouvais partir… » est une question).
+      var court = id === "ouinon" && cle.charAt(0) === "^" ? (n === "si" ? 2 : 6) : 0;
+      self.index.push({ theme: id, re: cleVersRegex(cle), court: court, poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) + (bonus || 0) });
       var seul = cle.replace(/\*\s*$/, "");
       if (id === "insulte" || cle.charAt(0) === "^" || seul.indexOf("*") !== -1) return;   // les insultes : jamais à peu près
       var base = norm(seul), prefixe = /\*\s*$/.test(cle);
@@ -358,8 +360,10 @@
     var t = norm(texte), meilleur = null;
     if (!t) return this.roles.repli;
     if (this.cache && this.cache.t === t) return this.cache.theme;
+    var nmots = t.split(" ").length;
     for (var i = 0; i < this.index.length; i++) {
       var e = this.index[i];
+      if (e.court && nmots > e.court) continue;
       if (e.re.test(t) && (!meilleur || e.poids > meilleur.poids)) meilleur = e;
     }
     var theme = meilleur ? meilleur.theme : (this.trouverFlou(t) || this.roles.repli);
