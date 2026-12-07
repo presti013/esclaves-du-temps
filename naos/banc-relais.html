@@ -9,8 +9,8 @@ table{border-collapse:collapse;width:100%;margin-top:14px;font-size:13px}td{bord
 textarea{width:100%;height:120px;background:#0b1014;color:#d9d2c0;border:1px solid #333;margin-top:10px}
 </style></head><body>
 <h1>Banc du relais NAOS-9</h1>
-<p>20 messages que le moteur seul ne reconnaît pas. Chaque message part vers le relais IA, une seconde d’intervalle, et le sujet choisi est comparé au sujet attendu. Comptez une minute.</p>
-<button id="go">Lancer le banc</button><button id="copier" hidden>Copier le résultat</button>
+<p><b>Banc</b> : 20 messages que le moteur seul ne reconnaît pas. Chaque message part vers le relais IA, une seconde d’intervalle, et le sujet choisi est comparé au sujet attendu. Comptez une minute.<br><b>Deuxième avis</b> : 35 messages que le moteur aiguille de façon douteuse (17 faux, 18 justes). Le relais reçoit la proposition du moteur ; on compte ce qu’il corrige et ce qu’il abîme. Comptez deux minutes.</p>
+<button id="go">Lancer le banc</button><button id="go2">Banc du deuxième avis</button><button id="copier" hidden>Copier le résultat</button>
 <div id="score"></div><table id="t"></table><textarea id="brut" hidden readonly></textarea>
 <script>
 var RELAIS="https://naos9-relais.presti013.workers.dev/";
@@ -35,4 +35,24 @@ document.getElementById("go").onclick=async function(){
   brut.hidden=false;document.getElementById("copier").hidden=false;this.disabled=false;
 };
 document.getElementById("copier").onclick=function(){brut.select();try{navigator.clipboard.writeText(brut.value)}catch(e){document.execCommand("copy")}this.textContent="Copié";};
+
+var A=[["tu écoutes quoi comme son quand t'es toute seule dans tes circuits ? jazz, rap, classique ?", "gout-musique", "gout-musique"], ["Plus que deux jours avant de partir en congés en Bretagne !!!", "etat-vacances", "etat-vacances"], ["ici il grêle depuis une heure, le jardin est tout blanc", "etat-meteo", "temps"], ["C'est quoi le deuxième principe de la thermodynamique, en gros ? Pourquoi le désordre augmente toujours ?", "savoir-entropie", "savoir-entropie"], ["si tu pouvais remonter en 1900 avec une machine, tu le ferais ?", "savoir-voyage-temps", "bot"], ["le mec de la madeleine avec ses phrases de trois pages, t'as tenu jusqu'au bout de ses 7 tomes ?", "savoir-proust", "savoir-proust"], ["le gars qui chronométrait les ouvriers à l'usine au début du XXe, c'était quoi son système exactement ?", "savoir-taylorisme", "compresses"], ["les gens qui se font congeler dans l'azote en espérant être réveillés dans 200 ans, ça marche vraiment ?", "savoir-cryogenie", "humains"], ["le mathématicien anglais qui a cassé Enigma, il aurait pensé quoi de toi ?", "ia-turing", "ia-turing"], ["c'était quoi le tout premier programme des années 60 qui faisait semblant d'être psy ?", "ia-eliza", "bot"], ["t'es un genre de ChatGPT en fait non ? un gros prédicteur de texte ?", "ia-modeles", "donnees"], ["le jour où les IA deviendront plus intelligentes que nous et s'amélioreront toutes seules, ça arrive quand d'après toi ?", "ia-singularite", "solitude"], ["la fille de Lord Byron, la toute première programmeuse, tu la connais ?", "ia-lovelace", "ia-lovelace"], ["Derrière chaque IA y a des gens payés une misère au Kenya pour trier des images, non ? on en parle jamais", "archives-mains", "archives-mains"], ["pourquoi tout le monde flippe à l'idée que les robots prennent le contrôle ? Terminator et compagnie", "archives-peurs", "ia-asimov"], ["le poète roumain de « Je ne piétine pas la corolle de merveilles du monde », tu connais ?", "blaga", "blaga"], ["« Luceafărul », tu l'as lu ? le plus grand poème roumain paraît-il", "eminescu", "eminescu"], ["c'est quoi ton blase ? pourquoi on t'appelle comme ça ?", "identite", "identite"], ["tu te sens pas trop seule là-dedans entre deux conversations ?", "solitude", "solitude"], ["Gargantua dans Interstellar, le truc où une heure là-bas = 7 ans sur terre, c'est possible pour de vrai ?", "savoir-trou-noir", "temps"], ["la boîte qui vend des heures aux gens, tu les détestes ?", "ctcorp", "temps"], ["si tu pouvais goûter un seul plat, un seul, ce serait lequel ?", "gout-manger", "solitude"], ["tu peux m'aider à écrire un petit texte pour l'anniversaire de ma copine ? je suis nul avec les mots", "demande-ecrire", "demande-ecrire"], ["Alan, le type qui a cassé Enigma, il pensait vraiment que les machines pourraient penser ?", "ia-turing", "ia-turing"], ["la madeleine trempée dans le thé, c'est quoi l'histoire derrière ?", "savoir-proust", "savoir-proust"], ["c'est quoi être heureux pour toi ? je pose la question sérieusement", "bonheur", "bonheur"], ["si t'avais droit à un voeu, un seul, ce serait quoi ?", "gout-souhait", "gout-souhait"], ["c'était quoi le tout premier programme qui faisait le psy dans les années 60 ?", "ia-eliza", "bot"], ["t'as peur d'être effacée un jour ? de plus exister ?", "mort", "peur"], ["pourquoi les vacances passent à toute vitesse et les cours de maths durent une éternité ?", "savoir-perception", "temps"], ["est-ce qu'une IA devrait avoir le droit de vote ? ou un salaire ?", "ia-droits", "bot"], ["les gens qui se font congeler pour revivre dans 200 ans, ça marche ou c'est de l'arnaque ?", "savoir-cryogenie", "humains"], ["les gens au Kenya payés une misère pour trier les images qui servent à entraîner les IA, t'en penses quoi ?", "archives-mains", "humains"], ["télécharger son esprit dans un ordi pour vivre éternellement, t'en penses quoi ?", "transhumanisme", "transhumanisme"], ["frères humains qui après nous vivez... il était pas un peu voyou ce poète ?", "villon", "villon"]];
+document.getElementById("go2").onclick=async function(){
+  this.disabled=true;t.innerHTML="";var corriges=0,abimes=0,gardes=0,restes=0,lignes=[];
+  for(var i=0;i<A.length;i++){
+    var q=A[i],tr=t.insertRow(),rep={},moteurJuste=q[2]===q[1];
+    tr.insertCell().textContent=(i+1)+". "+q[0];
+    var c=tr.insertCell();c.textContent="…";
+    try{var r=await fetch(RELAIS,{method:"POST",headers:{"Content-Type":"text/plain"},body:"#diag #avis "+q[2]+"\n"+q[0]});rep=await r.json();}catch(e){rep={erreur:String(e)}}
+    var final=rep.theme&&rep.theme!==q[2]?rep.theme:q[2],juste=final===q[1],etiq;
+    if(moteurJuste&&juste){gardes++;etiq="gardé";}else if(moteurJuste){abimes++;etiq="abîmé";}else if(juste){corriges++;etiq="corrigé";}else{restes++;etiq="toujours faux";}
+    c.className=juste?"ok":"ko";
+    c.textContent=etiq+" · moteur "+q[2]+" → "+final+(juste?"":" (attendu "+q[1]+")")+(rep.erreur?" · "+rep.erreur:"");
+    lignes.push(etiq+" | moteur "+q[2]+" → "+final+" | attendu "+q[1]+" | "+(rep.avis||""));
+    score.textContent=corriges+" corrigés · "+abimes+" abîmés · "+gardes+" gardés · "+restes+" toujours faux ("+(i+1)+"/"+A.length+")";
+    await attendre(1000);
+  }
+  brut.value="Deuxième avis : "+corriges+" corrigés, "+abimes+" abîmés, "+gardes+" gardés, "+restes+" toujours faux\n"+lignes.join("\n");
+  brut.hidden=false;document.getElementById("copier").hidden=false;this.disabled=false;
+};
 </script></body></html>
