@@ -111,10 +111,65 @@
     this.echecLe = garde.echecLe || 0;
     this.km = garde.km || null;          // clé du sceau, si le lecteur l'a ouvert
     this.echecS = garde.echecS || 0;     // dernier échec aux questions du sceau
+    this.raccourcis = garde.raccourcis || {};   // lot 6b : thème → palier ouvert sans test, à la demande du lecteur
     this.kmBrut = null; this.sceauTheme = null; this.sceauLignes = null;
     this.rappel = false;                 // rappel de discrétion déjà fait dans cette session
     this.repos();
   }
+
+  /* Le niveau qui vaut pour un thème : celui du lecteur, ou celui qu'il a ouvert sans test pour ce thème. */
+  Paliers.prototype.niveauPour = function (theme) {
+    var r = this.raccourcis[theme];
+    return typeof r === "number" && r > this.niveau ? r : this.niveau;
+  };
+
+  /* Lot 6b, « Dis-le-moi quand même » : la clé du palier n, en descendant la chaîne depuis la clé haute.
+     Seulement les couches des paliers ; le sceau garde sa propre clé et n'est jamais ouvert ainsi. */
+  Paliers.prototype.cleRaccourci = function (n) {
+    var rc = this.moteur.raccourci, self = this;
+    if (!rc || !rc.cle) return Promise.reject(new Error("pas de raccourci"));
+    var suite = Promise.resolve(b64(rc.cle));
+    for (var k = rc.palier; k > n; k--) {
+      (function (kk) { suite = suite.then(function (cle) { return ouvrir(cle, self.p.chaines[kk]); }); })(k);
+    }
+    return suite;
+  };
+  /* Ne verse que le thème demandé, des paliers 0 à n : le reste du roman reste fermé. */
+  Paliers.prototype.deverserTheme = function (n, cleBrute, theme) {
+    var self = this, suite = Promise.resolve(cleBrute);
+    function etape(k) {
+      return function (cle) {
+        var fait = Promise.resolve();
+        if (self.p.contenus[k]) {
+          fait = ouvrir(cle, self.p.contenus[k]).then(function (clair) {
+            var themes = lireJson(clair);
+            if (themes[theme] && self.moteur.data.themes[theme]) fusionner(self.moteur.data.themes[theme], themes[theme]);
+          });
+        }
+        return fait.then(function () { return k > 0 && self.p.chaines[k] ? ouvrir(cle, self.p.chaines[k]) : null; });
+      };
+    }
+    for (var k = n; k >= 0; k--) suite = suite.then(etape(k));
+    return suite;
+  };
+  Paliers.prototype.raccourcir = function () {
+    var m = this.moteur, self = this, theme = this.demande, vise = this.vise;
+    this.repos();
+    return this.cleRaccourci(vise).then(function (cle) { return self.deverserTheme(vise, cle, theme); }).then(function () {
+      self.raccourcis[theme] = Math.max(self.raccourcis[theme] || -1, vise); self.garder();
+      var dire = [];
+      if (m.roles.revelation_donne) dire.push({ theme: m.roles.revelation_donne, parts: [m.piocher(m.roles.revelation_donne, "o")].filter(Boolean) });
+      if (m.estDisponible(theme)) dire.push(m.repondreTheme(theme)); else dire.push(m.ligne("porte_loin"));
+      return { dire: dire, qcm: null };
+    }, function () { return { dire: [m.ligne("porte_loin")], qcm: null }; });
+  };
+  /* L'avertissement avant de lever le voile, avec les deux boutons de l'app. */
+  Paliers.prototype.avertir = function (theme) {
+    var m = this.moteur, nom = m.sujetDe(theme);
+    var r = m.ligne("revelation_avertir", { sujet: nom || "ce point du roman" });
+    r.revelation = theme; r.humeur = "discretion";
+    return r;
+  };
 
   Paliers.prototype.repos = function () {
     this.mode = "repos"; this.demande = null; this.vise = null; this.test = null; this.flous = 0;
@@ -123,7 +178,7 @@
   /* Le palier qu'une porte doit ouvrir : celui d'un thème scellé,
      ou la prochaine couche encore fermée d'un thème ouvert. */
   Paliers.prototype.palierVise = function (theme) {
-    var t = this.moteur.data.themes[theme] || {}, niveau = this.niveau;
+    var t = this.moteur.data.themes[theme] || {}, niveau = this.niveauPour(theme);
     if (t.scelle) return t.palier;
     var fermees = (t.couches || []).filter(function (p) { return p > niveau; });
     return fermees.length ? Math.min.apply(null, fermees) : null;
@@ -143,7 +198,7 @@
   };
   Paliers.prototype.actif = function () { return this.mode !== "repos"; };
   Paliers.prototype.garder = function () {
-    this.stockage.ecrire({ niveau: this.niveau, cle: this.cle, echecLe: this.echecLe, km: this.km, echecS: this.echecS });
+    this.stockage.ecrire({ niveau: this.niveau, cle: this.cle, echecLe: this.echecLe, km: this.km, echecS: this.echecS, raccourcis: this.raccourcis });
   };
   Paliers.prototype.nom = function (n) {
     var o = this.p.ordre[n];
@@ -225,6 +280,13 @@
       return self.deverser(self.niveau, b64(self.cle)).catch(function () {
         self.niveau = -1; self.cle = null; self.garder();
       });
+    }).then(function () {
+      var faits = Object.keys(self.raccourcis).filter(function (t) { return self.raccourcis[t] > self.niveau && self.moteur.data.themes[t]; });
+      return faits.reduce(function (p, t) {
+        return p.then(function () { return self.cleRaccourci(self.raccourcis[t]); })
+          .then(function (cle) { return self.deverserTheme(self.raccourcis[t], cle, t); })
+          .catch(function () { delete self.raccourcis[t]; self.garder(); });
+      }, Promise.resolve());
     });
   };
 
@@ -326,17 +388,24 @@
         return null;
       }
       var palierTheme = m.data.themes[theme].palier;
-      if (this.niveau >= palierTheme && m.estDisponible(theme)) return null;
+      if (this.niveauPour(theme) >= palierTheme && m.estDisponible(theme)) return null;
       var reste = this.echecLe + ATTENTE_MS - this.maintenant();
       if (reste > 0) {
         return Promise.resolve({ dire: [m.ligne("porte_attente", { duree: Outils.dureeEnMots(reste) })], qcm: null });
       }
       this.mode = "ou"; this.demande = theme; this.vise = palierTheme;
       var ligne = this.niveau >= 0 ? m.evasif(theme, "porte_avance", { nom: this.nom(this.niveau) }) : m.evasif(theme, "porte");
+      if (m.raccourci) ligne.revelation = theme;   // l'app propose « Dis-le-moi quand même » sous la porte
       return Promise.resolve({ dire: [ligne], qcm: null });
     }
 
     if (this.mode === "ou") {
+      var tr = Outils.norm(texte), RV = Outils.reveler;
+      if (m.raccourci && RV && RV.oui.test(tr) && !/\d|chapitre|prologue|interlude|epilogue/.test(tr)) return this.raccourcir();
+      if (RV && /^(j attends|je prefere attendre|pas encore)( |$)/.test(tr) && m.roles.revelation_attendre) {
+        this.repos();
+        return Promise.resolve({ dire: [{ theme: m.roles.revelation_attendre, parts: [m.piocher(m.roles.revelation_attendre, "c")].filter(Boolean), humeur: "douceur" }], qcm: null });
+      }
       var pos = lirePosition(texte);
       if (pos === "nonlu") { this.repos(); return Promise.resolve({ dire: [m.ligne("porte_nonlu")], qcm: null }); }
       if (pos === "abandon") { this.repos(); return Promise.resolve({ dire: [m.ligne("porte_abandon")], qcm: null }); }
@@ -350,7 +419,10 @@
       if (pos <= this.niveau) return this.conclure(false);
       var k = this.testPour(pos);
       if (k < 0 || k <= this.niveau) return this.conclure(false);
-      if (pos < palierDemande) { this.repos(); return Promise.resolve({ dire: [m.ligne("porte_loin")], qcm: null }); }
+      if (pos < palierDemande) {
+        if (m.raccourci && m.roles.revelation_avertir) return Promise.resolve({ dire: [this.avertir(this.demande)], qcm: null });   // la porte reste ouverte
+        this.repos(); return Promise.resolve({ dire: [m.ligne("porte_loin")], qcm: null });
+      }
       this.mode = "test"; this.test = { palier: k, i: 0, reponses: [] };
       return Promise.resolve({ dire: [m.ligne("porte_test", { nom: this.nom(k) })], qcm: this.question() });
     }

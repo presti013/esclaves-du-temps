@@ -45,6 +45,16 @@
      et de la réponse quand rien n'est reconnu. */
   var FORME_AVIS = /^(que|qu) (penses tu|pense tu|en penses tu|dis tu)|(^| )(tu aimes|aimes tu|tu adores|tu preferes|preferes tu|ton avis|tu trouves|trouves tu|tu kiffes|ca te plait|ca te dit)( |$)|(^| )(ton|ta|tes) ([a-z]+ ){0,2}(prefere|preferee|preferes|preferees|favori|favorite)( |$)|(^| )(quel|quelle|quels|quelles) (est|sont) (ton|ta|tes) /;
   var FORME_DEF = /^(c est quoi|c etait quoi|c est qui|c etait qui|qu est ce que|qu est ce qu|qu est ce|qui est|qui etait|qui sont|qui etaient|qui a|explique moi|explique|definis|definition|que signifie|que veut dire|ca veut dire quoi|tu connais|connais tu|tu sais ce qu|sais tu ce qu|parle moi d|parle moi de|dis moi ce qu)( |$)| (c est quoi|c est qui|ca veut dire quoi)$/;
+  /* Lot 6b : les fiches du roman sont brouillées dans le fichier public (illisibles à l'œil nu, pas un coffre).
+     Même clé côté assemblage (naos9_plus_build.js). */
+  var CLE_BROUILLAGE = "naos9-sceau-du-roman";
+  function debrouiller(s) {
+    var bin = typeof atob === "function" ? atob(s) : Buffer.from(s, "base64").toString("binary");
+    var o = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i) ^ CLE_BROUILLAGE.charCodeAt(i % CLE_BROUILLAGE.length);
+    return new TextDecoder().decode(o);
+  }
+
   var REVELER_OUI = /^(oui|ouais|si|vas y|allez|dis le|dis le moi|dis le moi quand meme|dis moi|quand meme|revele|revele le|je veux savoir|je veux|montre|raconte|tant pis)( |$)|quand meme/;
   var REVELER_NON = /^(non|nan|j attends|je prefere attendre|attends|plus tard|pas encore|non merci|surtout pas|je veux pas|je ne veux pas)( |$)/;
   var P_COURT = 0.35;          // message court du lecteur : ouvertures et finales plus rares
@@ -303,11 +313,21 @@
     // Le lot 5 s'ajoute sans rien remplacer : rôles, fils, liens, lexique.
     var plus = opts.plus || null;
     if (plus) {
-      Object.keys(plus.themes || {}).forEach(function (id) { if (!data.themes[id]) data.themes[id] = plus.themes[id]; });
+      Object.keys(plus.themes || {}).forEach(function (id) {
+        var t = plus.themes[id];
+        if (t.b) {
+          ["o", "c", "f", "a", "n", "w"].forEach(function (m) { (t[m] || []).forEach(function (f) { f.t = debrouiller(f.t); }); });
+          delete t.b;
+        }
+        if (!data.themes[id]) data.themes[id] = t;
+      });
+      // La clé du raccourci vers les couches scellées (« Dis-le-moi quand même »), brouillée elle aussi.
+      this.raccourci = plus.raccourci ? { palier: plus.raccourci.palier, cle: debrouiller(plus.raccourci.cle) } : null;
       this.fils = plus.fils || [];
       this.liens = plus.liens || {};
       this.lexique = plus.lexique || {};
       this.pistesData = plus.pistes || null;
+      this.sujets = plus.sujets || {};   // lot 6b : le nom à dire des thèmes scellés (« Kael », « l'Arche »…)
     }
     Object.keys(data.themes).forEach(function (id) {
       var t = data.themes[id];
@@ -691,7 +711,7 @@
     if (!e.fil) e.fil = { theme: null, vus: [], question: null, qTour: 0 };
     return e.fil;
   };
-  Engine.prototype.sujetDe = function (theme) { return (this.data.themes[theme] || {}).sujet || null; };
+  Engine.prototype.sujetDe = function (theme) { return (this.data.themes[theme] || {}).sujet || (this.sujets || {})[theme] || null; };
 
   /* Un thème scellé ne répond que si son palier a été ouvert (naos-paliers.js). */
   Engine.prototype.estScelle = function (theme) {
@@ -1580,7 +1600,7 @@
     return { theme: theme, parts: parts.filter(Boolean) };
   };
 
-  var api = { Engine: Engine, norm: norm, dureeEnMots: dureeEnMots, etatNeuf: etatNeuf,
+  var api = { Engine: Engine, debrouiller: debrouiller, reveler: { oui: REVELER_OUI, non: REVELER_NON }, norm: norm, dureeEnMots: dureeEnMots, etatNeuf: etatNeuf,
               cleVersRegex: cleVersRegex, radical: radical, distance: distance };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.NaosEngine = api;

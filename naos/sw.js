@@ -1,5 +1,5 @@
 /* NAOS-9 — fonctionnement hors ligne. La version change à chaque assemblage. */
-var VERSION = "naos9-d1a0133350-9bf6b07d2c";
+var VERSION = "naos9-b90653accb-d6dd638959";
 var FICHIERS = ["./", "index.html", "naos-engine.js", "naos-paliers.js", "naos-data.js", "naos-plus.js",
   "naos-tete.js", "manifest.webmanifest",
                 "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
