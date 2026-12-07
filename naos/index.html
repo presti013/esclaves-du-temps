@@ -957,18 +957,21 @@ body {
      Lot 5 : l'oreille locale passe d'abord ; le relais n'est consulté que si elle ne trouve rien. */
   var RELAIS = "https://naos9-relais.presti013.workers.dev/";
   var RELAIS_MS = 3500;
-  function demanderTheme(texte) {
+  /* Deuxième avis : quand l'aiguillage du moteur est douteux, le relais reçoit aussi sa proposition (« #avis »).
+     Il la garde si elle convient ; s'il en choisit une autre, c'est la sienne qui répond. */
+  function demanderTheme(texte, avis) {
     if (!RELAIS || RELAIS.charAt(0) === "_" || !window.fetch || navigator.onLine === false) return Promise.resolve(null);
-    if (!paliers || paliers.mode !== "repos" || !moteur.incompris(texte)) return Promise.resolve(null);
+    if (!paliers || paliers.mode !== "repos" || (!avis && !moteur.incompris(texte))) return Promise.resolve(null);
     if (paliers.motDit && paliers.motDit(texte)) return Promise.resolve(null);       // le mot du sceau ne quitte jamais l'appareil
     var arret = window.AbortController ? new AbortController() : null;
     var minuterie = setTimeout(function () { if (arret) arret.abort(); }, RELAIS_MS);
-    return fetch(RELAIS, { method: "POST", headers: { "Content-Type": "text/plain" }, body: texte.slice(0, 300),
+    return fetch(RELAIS, { method: "POST", headers: { "Content-Type": "text/plain" }, body: (avis ? "#avis " + avis + "\n" : "") + texte.slice(0, 300),
                            signal: arret ? arret.signal : undefined })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
         clearTimeout(minuterie);
-        return j && typeof j.theme === "string" && moteur.cleDe(j.theme) ? j.theme : null;
+        var th = j && typeof j.theme === "string" && moteur.cleDe(j.theme) ? j.theme : null;
+        return th === avis ? null : th;
       })
       .catch(function () { clearTimeout(minuterie); return null; });
   }
@@ -988,7 +991,8 @@ body {
     // L'oreille locale d'abord (lot 5), hors porte et hors test.
     var proche = (!paliers || paliers.mode === "repos") ? moteur.ecouteLocale(texte) : null;
     if (proche || confie.length) return Promise.resolve(traiterLocal(texte, meta, proche));
-    return demanderTheme(texte).then(function (theme) {
+    var avis = moteur.douteux && moteur.douteux(texte) ? moteur.trouverTheme(texte) : null;
+    return demanderTheme(texte, avis).then(function (theme) {
       return Promise.resolve(traiterLocal(texte, meta, theme));
     });
   }

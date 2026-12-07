@@ -351,7 +351,7 @@
       // Lot 6 : la clé d'une fiche est plus précise qu'un mot général (« Proust » passe devant « le temps »).
       // Un « oui » ou un « si » en tête ne vaut réponse que dans un message court (« si tu pouvais partir… » est une question).
       var court = id === "ouinon" && cle.charAt(0) === "^" ? (n === "si" ? 2 : 6) : 0;
-      self.index.push({ theme: id, re: cleVersRegex(cle), court: court, poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) + (bonus || 0) });
+      self.index.push({ theme: id, re: cleVersRegex(cle), court: court, mots: n.split(" ").length, lex: !!lexique, poids: n.length + 100 * priorite - (lexique ? 0.5 : 0) + (bonus || 0) });
       var seul = cle.replace(/\*\s*$/, "");
       if (id === "insulte" || cle.charAt(0) === "^" || seul.indexOf("*") !== -1) return;   // les insultes : jamais à peu près
       var base = norm(seul), prefixe = /\*\s*$/.test(cle);
@@ -387,8 +387,22 @@
       if (e.re.test(t) && (!meilleur || e.poids > meilleur.poids)) meilleur = e;
     }
     var theme = meilleur ? meilleur.theme : (this.trouverFlou(t) || this.roles.repli);
-    this.cache = { t: t, theme: theme };
+    this.cache = { t: t, theme: theme, e: meilleur };
     return theme;
+  };
+
+  /* Un aiguillage douteux : un long message reconnu par une clé courte, un synonyme ou une faute de frappe.
+     L'app demande alors un deuxième avis au relais. Jamais pour un thème de sécurité, scellé ou de mécanique. */
+  Engine.prototype.douteux = function (texte) {
+    var t = norm(texte);
+    if (!t) return false;
+    var theme = this.trouverTheme(texte), e = this.cache && this.cache.e, nmots = t.split(" ").length;
+    if (theme === this.roles.repli || nmots < 6) return false;
+    var th = this.data.themes[theme] || {};
+    if (th.sensible || th.scelle || th.role || th.fil) return false;
+    if (!e) return true;                                   // trouvé par une faute de frappe
+    if (e.poids >= 100 || e.lex) return false;             // priorité (détresse…) ou synonyme : le banc montre qu'ils tombent juste
+    return (e.mots === 1 && nmots >= 9) || (e.mots > 1 && e.mots / nmots < 0.2);
   };
 
   /* Les fautes de frappe : un mot du message à une lettre près d'un mot-clé (deux pour les mots longs),
