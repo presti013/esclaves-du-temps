@@ -2759,11 +2759,52 @@ body {
     if (UI[cle] && !occupe) {
       verrouiller(true);
       if (v === "voix") Voix.dire(UI[cle]);       // dite tout de suite, pendant le toucher : iPhone l'exige
-      dire({ theme: "voix", humeur: v === "voix" ? "joie" : "douceur", parts: [{ id: "ui." + cle, texte: UI[cle], morceau: "c", dejaDit: true }] }).then(finParole, finParole);
+      dire({ theme: "voix", humeur: v === "voix" ? "joie" : "douceur", parts: [{ id: "ui." + cle, texte: UI[cle], morceau: "c", dejaDit: true }] })
+        .then(function () { return v === "voix" ? proposerMoteur() : null; }).then(finParole, finParole);
     }
   }
+  /* Le choix de la voix, proposé une seule fois : juste après « Écoute-moi » à l'installation, ou à l'ouverture
+     suivante pour un lecteur qui avait déjà la voix avant cette mise à jour. Le menu permet ensuite d'en changer. */
+  var CLE_PROPOSE = "naos9.voix.moteurPropose";
+  function proposerMoteur() {
+    var deja = "1";
+    try { deja = localStorage.getItem(CLE_PROPOSE); } catch (e) {}
+    if (!Voix.piperPossible || Voix.choix() !== "voix" || Voix.moteur() === "piper" || deja || !UI.moteurQuestion) return Promise.resolve();
+    try { localStorage.setItem(CLE_PROPOSE, "1"); } catch (e) {}
+    return dire({ theme: "voix", humeur: "ecoute", parts: [{ id: "ui.moteurQuestion", texte: UI.moteurQuestion.replace(/\\n/g, "\n"), morceau: "c" }] }).then(function () {
+      var tours = fil.querySelectorAll(".tour.naos"), tour = tours[tours.length - 1];
+      if (!tour) return;
+      var liste = document.createElement("div"), info = document.createElement("p");
+      liste.className = "choix choix-voix choix-moteur";
+      info.className = "discret etat-moteur";
+      [["telephone", UI.moteurTelephone || "Voix du téléphone"], ["piper", UI.moteurPiper || "Voix de NAOS-9 · environ 90 Mo"]].forEach(function (o) {
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = o[1];
+        b.addEventListener("click", function () {
+          if (b.disabled) return;
+          Array.prototype.forEach.call(liste.querySelectorAll("button"), function (x) { x.disabled = true; });
+          b.classList.add("choisi");
+          Voix.debloquer();
+          if (o[0] === "telephone") { Voix.choisirMoteur("telephone"); majMoteur(); return; }
+          info.textContent = "#> voix locale · téléchargement · 0 Mo";
+          Voix.installer(function (m) { info.textContent = "#> voix locale · téléchargement · " + Math.round(m.charge / 1e6) + " Mo"; }).then(function () {
+            info.textContent = "#> voix locale prête · Piper, Siwis";
+            majMoteur();
+            Voix.dire(UI.piperPrete || "Voilà ma voix.");
+          }, function (e) {
+            Voix.choisirMoteur("telephone"); majMoteur();
+            info.textContent = (UI.piperEchec || "#> voix locale indisponible · retour à la voix du téléphone.") + " (" + e.message + ")";
+          });
+        });
+        liste.appendChild(b);
+      });
+      tour.appendChild(liste); tour.appendChild(info);
+      enBas();
+    });
+  }
   function demanderVoix() {
-    if (!Voix.dispo || Voix.choix() || !UI.voixQuestion) return Promise.resolve();
+    if (!Voix.dispo || !UI.voixQuestion) return Promise.resolve();
+    if (Voix.choix()) return proposerMoteur();
     return dire({ theme: "voix", humeur: "ecoute", parts: [{ id: "ui.voixQuestion", texte: UI.voixQuestion.replace(/\\n/g, "\n"), morceau: "c" }] }).then(function () {
       var tours = fil.querySelectorAll(".tour.naos"), tour = tours[tours.length - 1];
       if (!tour || Voix.choix()) return;
@@ -2798,6 +2839,7 @@ body {
   var blocMoteur = document.getElementById("moteur-voix"), btTel = document.getElementById("voix-telephone"),
       btPiper = document.getElementById("voix-piper"), btOublier = document.getElementById("oublier-piper"), confirmer = false;
   function majMoteur() {
+    if (!btTel) return;
     var p = Voix.moteur() === "piper";
     btTel.classList.toggle("choisi", !p); btPiper.classList.toggle("choisi", p);
     btOublier.hidden = !Voix.piperPret();
