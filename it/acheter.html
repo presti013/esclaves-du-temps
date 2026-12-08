@@ -718,6 +718,14 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid v
 .hero-cta .btn.buy .buy-note { font-family:'Barlow Condensed', sans-serif; font-size:13px; letter-spacing:0.02em; text-transform:none; color:#2a1d08; line-height:1.3; margin-top:4px; }
 @media (max-width:680px) { .hero-cta { grid-template-columns:1fr; } .hero-cta .btn.primary { max-width:none; } .hero-cta .btn.buy { justify-content:flex-start; } }
 
+/* Autres langues : éditions EN / DE / IT (ebook Kindle), liens Amazon directs */
+.other-eds { margin:18px auto 0; max-width:614px; text-align:center; font-family:'Barlow Condensed', sans-serif; }
+.other-eds__label { font-size:12px; letter-spacing:0.2em; text-transform:uppercase; color:var(--text-dim); margin-bottom:8px; }
+.other-eds__list { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; justify-content:center; gap:8px 18px; }
+.other-eds__list a { color:var(--gold); text-decoration:underline; text-underline-offset:3px; font-size:17px; }
+.other-eds__list a:hover, .other-eds__list a:focus-visible { color:var(--gold2); }
+.other-eds__lang { font-size:12px; letter-spacing:0.16em; text-transform:uppercase; color:#B8AD98; margin-right:6px; }
+
 /* ── Contraste WCAG AA (audit 2026-11) ── */
 #footer{opacity:1;color:#8E8472}
 </style>
@@ -745,6 +753,14 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid v
       <a class="btn buy" href="https://www.la-commanderie.be/product/esclaves-du-temps" target="_blank" rel="noopener"><svg class="ico-book" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 7.5h7M9 11h5"/></svg><span class="buy-txt"><span class="buy-main">Preordina il romanzo</span><span class="buy-ed">Edizione 3Cinq7</span><span class="buy-note">Brossura · 1<sup>a</sup> edizione esaurita<br>Nuova edizione solo in preordine</span></span></a>
       <a class="btn buy" href="https://www.laurexa.be" target="_blank" rel="noopener"><svg class="ico-book" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 7.5h7M9 11h5"/></svg><span class="buy-txt"><span class="buy-main">Acquista il romanzo</span><span class="buy-ed">Edizione Laurexa</span><span class="buy-note">Brossura e digitale<br>disponibili</span></span></a>
     </div>
+    <nav class="other-eds" aria-label="Altre lingue">
+      <p class="other-eds__label">Anche in ebook Kindle</p>
+      <ul class="other-eds__list">
+        <li><span class="other-eds__lang">English</span><a href="https://www.amazon.com/dp/B0HDD1VV7J" target="_blank" rel="noopener" hreflang="en" lang="en"><cite>Slaves of Time</cite></a></li>
+        <li><span class="other-eds__lang">Deutsch</span><a href="https://www.amazon.de/dp/B0HV19J3LD" target="_blank" rel="noopener" hreflang="de" lang="de"><cite>Sklaven der Zeit</cite></a></li>
+        <li><span class="other-eds__lang">Italiano</span><a href="https://www.amazon.it/dp/B0HV1DKY24" target="_blank" rel="noopener" hreflang="it" lang="it"><cite>Schiavi del Tempo</cite></a></li>
+      </ul>
+    </nav>
     <a class="scroll-cue" href="#pitch" aria-label="Scopri il romanzo">&#9662;</a>
   </header>
 
